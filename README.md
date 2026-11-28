@@ -152,10 +152,11 @@ Configure where OpenVIDA should be installed and select your data sources:
 1. **Target Installation Directory**:
    - Defaults to `C:\OpenVIDA` (or any custom path you choose).
 2. **VIDA 2014D Data Source (Required)**:
-   - The installer supports three different input formats out of the box:
-     - **Option A — Portable Data Archive (`.7z`, `.zip`, `.rar`)**: Point to an `OpenVIDA_Data_2014D.7z` archive created by `pack_data.bat` (or any compressed archive of the `VIDA\` directory).
-     - **Option B — VirtualBox Appliance (`Win7-x86-Vida.ova` or `.vmdk`)**: Point directly to the common VIDA 2014D VirtualBox `.ova` or `.vmdk` image. Using its bundled `7z.exe` engine, the installer automatically opens the virtual disk partition and extracts the `VIDA\` directory and all 9 SQL databases without needing VirtualBox installed.
-     - **Option C — Existing `VIDA` Folder**: Point to an already unpacked `VIDA\` folder on your disk or external drive containing `db\`, `jboss\`, and `jdk\`.
+   - The installer supports four different input formats out of the box:
+     - **Option A — Original VIDA 2014D Installation ISO (`Volvo2014Dmulti.iso`)**: Point directly to the original VIDA 2014D DVD image. No VIDA installation is needed: using its bundled `7z.exe` engine, the installer reads the ISO without mounting it, extracts the 9 SQL databases (original `.MDF` + `.LDF` pairs from the zipped `DB\*.zip` packages plus the loose `imagerepository` files) and the 63 original VIDA Diagnostics client files (`Application\Deploy\VidaEar.ear\VidaWeb.war\Diagnostics\*`, the assemblies `VidaLauncher.exe` loads). A mounted or copied ISO folder (containing `DB\` and `Application\`) works the same way. Requires roughly 11 GB of free space on the target drive.
+     - **Option B — Portable Data Archive (`.7z`, `.zip`, `.rar`)**: Point to an `OpenVIDA_Data_2014D.7z` archive created by `pack_data.bat` (or any compressed archive of the `VIDA\` directory).
+     - **Option C — VirtualBox Appliance (`Win7-x86-Vida.ova` or `.vmdk`)**: Point directly to the common VIDA 2014D VirtualBox `.ova` or `.vmdk` image. Using its bundled `7z.exe` engine, the installer automatically opens the virtual disk partition and extracts the `VIDA\` directory and all 9 SQL databases without needing VirtualBox installed.
+     - **Option D — Existing `VIDA` Folder**: Point to an already unpacked `VIDA\` folder on your disk or external drive containing `db\` and `jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\`.
 3. **Electronic Wiring Diagrams Source (Optional)**:
    - Point to **`Volvo_EWD_2014D.iso`**, the multi-part **`Volvo_EWD_2014D.part1.rar`** archive, or an already extracted **`US_Eng`** folder.
    - During installation, the wizard extracts the `US_Eng` schematics and automatically overlays OpenVIDA's pre-indexed component schematic and placement page tables (`assets/ewd_nav_index.zip`) across all 54 publications.
@@ -170,8 +171,8 @@ Configure where OpenVIDA should be installed and select your data sources:
 #### Step 3: Automated Validation, Extraction, SQL Attachment & Logging
 When you click **Install Now ⚡**, the wizard performs a 7-stage automated deployment:
 1. **Core Payload Deployment**: Unpacks the embedded OpenVIDA binaries, tools, and scripts into the target folder.
-2. **Pre-Flight Structural Content Verification**: Before unpacking multi-gigabyte files, the wizard inspects the selected folder or archive headers to verify that required VIDA database files (`BaseData_Data.MDF`, `CarComRT_Data.MDF`) and EWD assets (`US_Eng` / `pdf-links.js`) are actually present. If an unrelated archive or folder was selected, it stops immediately with a clear explanation.
-3. **VIDA Runtime & Database Extraction**: Copies or extracts the VIDA runtime and database files with real-time console output.
+2. **Pre-Flight Structural Content Verification**: Before unpacking multi-gigabyte files, the wizard inspects the selected ISO, folder or archive headers to verify that everything OpenVIDA needs is actually present: all 9 VIDA database files, the original VIDA Diagnostics client assemblies that `VidaLauncher.exe` loads at startup (`Core.DLL`, `UI.DLL`, `Workflow.DLL`, `ValueObjects.DLL`, ...; for the installation ISO all 63 Diagnostics client files are checked) and the EWD assets (`US_Eng` / `pdf-links.js`). If anything is missing, or an unrelated archive or folder was selected, it stops immediately, before anything is copied, with a grouped list of the missing files (the full list is written to the setup log).
+3. **VIDA Runtime & Database Extraction**: Copies or extracts the VIDA database files and the original VIDA Diagnostics client with real-time console output. OpenVIDA's own `components.config.xml` is never overwritten by the VIDA original.
 4. **Native Patch Overlay**: Overlays `VidaLauncher.exe`, `DummyIsoView.dll`, `VidaMcp.exe`, and `components.config.xml` (no legacy 2050 web license patch is needed because `VidaLauncher.exe` connects directly to SQL Server and bypasses the legacy web login).
 5. **EWD Extraction & Component Indexing**: Extracts `US_Eng` (if selected) and unpacks the 54-publication `*_nav.tsv` index.
 6. **Automated SQL Server Express Configuration**:
