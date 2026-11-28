@@ -479,6 +479,8 @@ openvida/
 ├── mcp/                             # Model Context Protocol (MCP) server
 │   └── vida-mcp/                    # Standalone MCP bridge server
 │       ├── VidaMcp.cs               # Dual-path MCP bridge (Named Pipe IPC + offline SQL)
+│       ├── VinDecoder.cs            # Offline Volvo VIN decoder used by decode_vin
+│       ├── tests/                   # Headless VinDecoder regression tests (run_vin_decoder_tests.bat)
 │       └── VidaMcp.exe              # Compiled MCP executable
 ├── src/                             # Modular C# source code
 │   ├── OpenVida.csproj              # MSBuild project definition
