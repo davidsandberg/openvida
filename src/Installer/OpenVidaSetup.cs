@@ -1696,6 +1696,12 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
         private void ExecuteInstallation(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut)
         {
             targetDir = Path.GetFullPath(targetDir);
+            _targetLogFilePath = null;
+            AppendLog("Target installation directory: " + targetDir);
+
+            UpdateProgress(5, "Step 1/7: Verifying VIDA & EWD source file contents...");
+            VerifyInstallationSources(vidaSrc, ewdSrc);
+
             Directory.CreateDirectory(targetDir);
 
             // Mirror existing temp log to targetDir\OpenVidaSetup.log
@@ -1707,24 +1713,15 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             }
             catch { }
 
-            AppendLog("Target installation directory: " + targetDir);
             AppendLog("Persistent setup log file: " + GetActiveLogPath());
 
-            // Step A: Unpack embedded OpenVIDA payload (includes tools\7z.exe, VidaLauncher.exe, DummyIsoView.dll, DiCE\Tools\Driver_amd64, etc.)
-            UpdateProgress(5, "Step 1/7: Extracting OpenVIDA core binaries & tools...");
+            // Deploy the payload only after every selected source has passed pre-flight.
+            UpdateProgress(10, "Step 2/7: Extracting OpenVIDA core binaries & tools...");
             ExtractOpenVidaPayload(targetDir);
 
             string sevenZipExe = Path.Combine(targetDir, @"tools\7z.exe");
             if (!File.Exists(sevenZipExe))
                 sevenZipExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"tools\7z.exe");
-
-            // Step B: Pre-Flight Content Validation of VIDA & EWD Data Sources
-            UpdateProgress(10, "Step 2/7: Verifying VIDA & EWD source file contents...");
-            VerifyVidaDataSourceContent(vidaSrc, sevenZipExe);
-            if (!string.IsNullOrEmpty(ewdSrc))
-            {
-                VerifyEwdDataSourceContent(ewdSrc, sevenZipExe);
-            }
 
             // Step C: Install / Extract VIDA 2014D Prerequisite Data
             UpdateProgress(18, "Step 3/7: Deploying VIDA 2014D runtime & databases...");
@@ -1826,7 +1823,71 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             }
         }
 
-        // Result of probing the selected VIDA source for original VIDA 2014D installation media (cached between pre-flight and deployment).
+        private void VerifyInstallationSources(string vidaSrc, string ewdSrc)
+        {
+            // A retry must inspect the current source, not a cached listing from an earlier deployment.
+            _vidaMediaProbePath = null;
+            string scratchDir = Path.Combine(Path.GetTempPath(), "OpenVidaPreflight_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string sevenZipExe = ExtractPreflightTools(scratchDir);
+                VerifyVidaDataSourceContent(vidaSrc, sevenZipExe);
+                if (!string.IsNullOrEmpty(ewdSrc))
+                    VerifyEwdDataSourceContent(ewdSrc, sevenZipExe);
+                AppendLog("Source pre-flight passed. The installation target has not been modified.");
+            }
+            finally
+            {
+                // Cached media callbacks use the temporary 7-Zip, which must not be reused during deployment.
+                _vidaMediaProbePath = null;
+                _vidaInstallMedia = null;
+                _vidaArchiveEntries = null;
+                try
+                {
+                    if (Directory.Exists(scratchDir)) Directory.Delete(scratchDir, true);
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("Warning: could not remove temporary pre-flight tools " + scratchDir + ": " + ex.Message);
+                }
+            }
+        }
+
+        private string ExtractPreflightTools(string scratchDir)
+        {
+            string[] toolNames = new string[] { "7z.exe", "7z.dll" };
+            Directory.CreateDirectory(scratchDir);
+            using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenVidaPayload.zip"))
+            {
+                if (payload != null)
+                {
+                    using (ZipArchive archive = new ZipArchive(payload, ZipArchiveMode.Read))
+                    {
+                        foreach (ZipArchiveEntry entry in archive.Entries)
+                        {
+                            foreach (string name in toolNames)
+                            {
+                                if (entry.FullName.Replace('/', '\\').Equals(@"tools\" + name, StringComparison.OrdinalIgnoreCase))
+                                    entry.ExtractToFile(Path.Combine(scratchDir, name), true);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (string name in toolNames)
+                        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"tools\" + name), Path.Combine(scratchDir, name));
+                }
+            }
+            foreach (string name in toolNames)
+            {
+                if (!File.Exists(Path.Combine(scratchDir, name)))
+                    throw new Exception("Cannot verify installation sources: the OpenVIDA payload is missing tools\\" + name + ". The installation target has not been modified.");
+            }
+            return Path.Combine(scratchDir, "7z.exe");
+        }
+
+        // Result of probing the selected VIDA source. Reset when the temporary pre-flight tools are removed.
         private string _vidaMediaProbePath;
         private VidaInstallMedia _vidaInstallMedia;
         private Dictionary<string, string> _vidaArchiveEntries;
@@ -2940,7 +3001,8 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
         /// <summary>
         /// Pre-flight check: verifies that the media provides all 9 database pairs and all Diagnostics client files
-        /// before anything is copied. Throws with a grouped list of everything that is missing.
+        /// before the installation target is modified. ZIPs are inspected in temporary storage, not deployed.
+        /// Throws with a grouped list of everything that is missing.
         /// </summary>
         public void Verify()
         {
@@ -2949,21 +3011,25 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
             List<string> missingDb = new List<string>();
             List<string> checkedEntries = new List<string>();
-            int dbFileCount = 0;
-            foreach (MediaDatabase db in Databases)
+            string stagingDir = Path.Combine(Path.GetTempPath(), "OpenVidaMediaCheck_" + Guid.NewGuid().ToString("N"));
+            try
             {
-                dbFileCount += 2;
-                foreach (string entry in db.MediaEntries)
+                foreach (MediaDatabase db in Databases)
                 {
-                    if (checkedEntries.Contains(entry)) continue;
-                    checkedEntries.Add(entry);
-                    if (!MediaEntryExists(entry))
+                    foreach (string entry in db.MediaEntries)
                     {
-                        missingDb.Add(db.Container != null
-                            ? string.Format("{0} (expected to contain {1}, {2})", entry, db.DataFile, db.LogFile)
-                            : entry);
+                        if (checkedEntries.Contains(entry)) continue;
+                        checkedEntries.Add(entry);
+                        if (!MediaEntryExists(entry))
+                            missingDb.Add(entry);
+                        else if (db.Container != null)
+                            VerifyDatabasePackage(db.Container, stagingDir, missingDb);
                     }
                 }
+            }
+            finally
+            {
+                DeleteDirectoryQuietly(stagingDir);
             }
 
             List<string> missingDll = new List<string>();
@@ -2980,7 +3046,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
             if (missingDb.Count + missingDll.Count + missingOther.Count > 0)
             {
-                _log("VIDA 2014D media pre-flight check FAILED. Missing items:");
+                _log("VIDA 2014D media pre-flight check FAILED. Missing or invalid items:");
                 foreach (string m in missingDb) _log("  [database] " + m);
                 foreach (string m in missingDll) _log("  [assembly] " + DiagnosticsMediaDir + @"\" + m);
                 foreach (string m in missingOther) _log("  [client file] " + DiagnosticsMediaDir + @"\" + m);
@@ -2990,12 +3056,47 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
                     DescribeMissing("Database files (DB folder)", missingDb) +
                     DescribeMissing("Diagnostics client assemblies (.DLL)", missingDll) +
                     DescribeMissing("Other Diagnostics client files", missingOther) +
-                    "\r\nPlease select a complete original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso). Nothing has been copied yet.");
+                    "\r\nPlease select a complete original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso). No files have been copied to the installation target.");
             }
 
             _log(string.Format(
-                "Verified VIDA 2014D media: {0} databases ({1} MDF/LDF files in {2} media entries) and {3} Diagnostics client files ({4} assemblies, {5} other files) are present.",
-                Databases.Length, dbFileCount, checkedEntries.Count, DiagnosticsClientFiles.Length, dllCount, DiagnosticsClientFiles.Length - dllCount));
+                "Verified VIDA 2014D media: {0} databases ({1} MDF/LDF files; ZIP contents inspected) and {2} Diagnostics client files ({3} assemblies, {4} other files) are present.",
+                Databases.Length, Databases.Length * 2, DiagnosticsClientFiles.Length, dllCount, DiagnosticsClientFiles.Length - dllCount));
+        }
+
+        private void VerifyDatabasePackage(string container, string stagingDir, List<string> missing)
+        {
+            string zipPath = GetDatabasePackagePath(container, stagingDir);
+            try
+            {
+                using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+                {
+                    HashSet<string> files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        if (!string.IsNullOrEmpty(entry.Name) && entry.Length > 0)
+                            files.Add(entry.FullName.Replace('/', '\\'));
+                    }
+                    foreach (MediaDatabase db in Databases)
+                    {
+                        if (db.Container != container) continue;
+                        foreach (string file in new string[] { db.DataFile, db.LogFile })
+                        {
+                            if (!files.Contains(file))
+                                missing.Add(container + ": " + file + " (missing or empty)");
+                        }
+                    }
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                missing.Add(container + " (unreadable ZIP: " + ex.Message + ")");
+            }
+            finally
+            {
+                // Keep temporary space bounded to one compressed database package.
+                if (IsArchive && File.Exists(zipPath)) File.Delete(zipPath);
+            }
         }
 
         /// <summary>
@@ -3096,16 +3197,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
         private void ExtractZippedDatabaseFiles(string container, List<string> files, string dbDir, string stagingDir)
         {
-            string zipPath = Path.Combine(_sourcePath, container);
-            if (IsArchive)
-            {
-                // Nested archive: stage the zip first (7-Zip cannot open an archive inside an ISO in one pass).
-                Directory.CreateDirectory(stagingDir);
-                _run7z(string.Format("e -y -aoa \"{0}\" \"{1}\" -o\"{2}\"", _sourcePath, ArchiveEntryPath(container), stagingDir));
-                zipPath = Path.Combine(stagingDir, Path.GetFileName(container));
-                if (!File.Exists(zipPath))
-                    throw new Exception("Could not extract " + container + " from the VIDA 2014D installation media.");
-            }
+            string zipPath = GetDatabasePackagePath(container, stagingDir);
 
             StringBuilder names = new StringBuilder();
             foreach (string f in files)
@@ -3117,6 +3209,22 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             {
                 try { File.Delete(zipPath); } catch { }
             }
+        }
+
+        private string GetDatabasePackagePath(string container, string stagingDir)
+        {
+            string zipPath = Path.Combine(_sourcePath, container);
+            if (IsArchive)
+            {
+                // Nested archive: stage the zip first (7-Zip cannot open an archive inside an ISO in one pass).
+                Directory.CreateDirectory(stagingDir);
+                _run7z(string.Format("e -y -aoa \"{0}\" \"{1}\" -o\"{2}\"", _sourcePath, ArchiveEntryPath(container), stagingDir));
+                zipPath = Path.Combine(stagingDir, Path.GetFileName(container));
+                if (!File.Exists(zipPath))
+                    throw new Exception("Could not extract " + container + " from the VIDA 2014D installation media.");
+            }
+
+            return zipPath;
         }
 
         private void DeployDiagnosticsClient(string diagDir, string stagingDir)
@@ -3232,7 +3340,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
                     DescribeMissing(@"Database files (db\*.MDF)", missingDb) +
                     DescribeMissing(@"Diagnostics client assemblies (" + InstalledDiagnosticsDir + @"\*.DLL)", missingDll) +
                     "\r\n" + consequence +
-                    "Please select the original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso) instead; the installer extracts everything it needs from it. Nothing has been copied yet.");
+                    "Please select the original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso) instead; the installer extracts everything it needs from it. No files have been copied to the installation target.");
             }
 
             log(string.Format("Verified VIDA source provides all {0} database files and the required Diagnostics client assemblies ({1} optional item(s) missing).",
