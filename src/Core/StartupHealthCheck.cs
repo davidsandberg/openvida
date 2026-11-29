@@ -24,8 +24,35 @@ static partial class Program
         // 2. Informational Check: Edge WebView2 Runtime
         CheckWebView2Runtime();
 
+        // 3. IsoView ActiveX replacement must be visible to this x86 process
+        EnsureIsoViewComRegistration();
+
         Console.WriteLine("[HealthCheck] Pre-flight checks passed successfully!");
         return true;
+    }
+
+    private static void EnsureIsoViewComRegistration()
+    {
+        try
+        {
+            string dllPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DummyIsoView.dll");
+            if (!File.Exists(dllPath))
+            {
+                Console.WriteLine("[HealthCheck] Warning: IsoView COM (DummyIsoView) not checked, DummyIsoView.dll not found at " + dllPath);
+            }
+            else if (DummyIsoViewComRegistration.EnsureRegistered(dllPath))
+            {
+                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): 32-bit registration was missing or stale, re-registered in HKCU -> " + dllPath);
+            }
+            else
+            {
+                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): Registered.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[HealthCheck] Warning: IsoView COM (DummyIsoView) registration check failed: " + ex.Message);
+        }
     }
 
     private static bool ProbeSqlConnection(string serverName, int timeoutSeconds)
