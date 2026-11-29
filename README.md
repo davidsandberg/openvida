@@ -208,6 +208,7 @@ pack_data.bat "D:\Backups\OpenVIDA_Data_2014D.7z"
   ```cmd
   Vida.bat --mock
   ```
+- At startup, choose a diagnostic adapter and VIDA market, then read the VIN or enter it manually. VIDA's own VIN tables select the closest available vehicle profile. If the installed VIDA data does not cover the VIN's model year or vehicle equipment, OpenVIDA asks before using a clearly labelled, less-specific profile. Mock mode uses a synthetic test VIN and does not connect to a vehicle.
 
 ### Uninstalling OpenVIDA
 OpenVIDA includes a built-in GUI & CLI uninstaller that cleanly stops background services and releases database file locks before removing the installation folder:

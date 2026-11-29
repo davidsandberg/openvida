@@ -149,166 +149,37 @@ static partial class Program
 
     }
 
-    static void PopulateSessionParameters(object s, object vehProfile)
-
+    static void BindVehicle(ISessionParameters session)
     {
-
-        if (s == null) return;
-
-        SetFieldOrProp(s, "commToolName", TargetCommTool);
-
-        SetFieldOrProp(s, "CommToolName", TargetCommTool);
-
-        SetFieldOrProp(s, "cultureName", TargetCulture);
-
-        SetFieldOrProp(s, "CultureName", TargetCulture);
-
-        SetFieldOrProp(s, "profileId", TargetProfile);
-
-        SetFieldOrProp(s, "ProfileId", TargetProfile);
-
-        SetFieldOrProp(s, "profileIds", new string[] { TargetProfile });
-
-        SetFieldOrProp(s, "ProfileIds", new string[] { TargetProfile });
-
-        SetFieldOrProp(s, "vehicleProfile", vehProfile);
-
-        SetFieldOrProp(s, "Profile", vehProfile);
-
-        SetFieldOrProp(s, "VehicleProfileObject", vehProfile);
-
-        SetFieldOrProp(s, "vehicleProfileObject", vehProfile);
-
-        SetFieldOrProp(s, "_vehicleProfileObject", vehProfile);
-
-        SetFieldOrProp(s, "vin", TargetVIN);
-
-        SetFieldOrProp(s, "VIN", TargetVIN);
-
-        SetFieldOrProp(s, "partnerGroup", TargetPartnerGroup);
-
-        SetFieldOrProp(s, "PartnerGroup", TargetPartnerGroup);
-
-        SetFieldOrProp(s, "commToolType", CurrentCommToolTypeInt);
-
-        SetFieldOrProp(s, "CommToolType", CurrentCommToolTypeInt);
-
-        SetFieldOrProp(s, "VehicleCommAvailable", true);
-
+        if (session == null) return;
+        session.CommToolName = TargetCommTool;
+        session.CommToolType = CommToolManager.IsCurrentToolDice
+            ? Settings.CommToolType.DICE : Settings.CommToolType.J2534;
+        session.Vehicle = nativeVehicle;
+        session.ProfileId = TargetProfile;
+        session.ProfileIds = new[] { TargetProfile };
+        session.Profile = vehProfile;
+        session.VehicleCommAvailable = true;
     }
 
-    static void PopulateAllSessions(object vehProfile)
-
+    static void BindCurrentVehicle()
     {
+        SessionManager.Instance.PartnerGroup = TargetPartnerGroup;
+        SessionManager.Instance.CultureName = TargetCulture;
+        BindVehicle(SessionManager.Instance.Current);
+    }
 
-        try
-
-        {
-
-            Type smType = typeof(DiagApplication).Assembly.GetType("Vcc.Vida.DiagSwdl.Core.SessionManager");
-
-            if (smType == null) return;
-
-            object sm = smType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static).GetValue(null, null);
-
-            if (sm == null) return;
-
-            SetFieldOrProp(sm, "_cultureName", TargetCulture);
-
-            SetFieldOrProp(sm, "CultureName", TargetCulture);
-
-            SetFieldOrProp(sm, "_partnerGroup", TargetPartnerGroup);
-
-            SetFieldOrProp(sm, "PartnerGroup", TargetPartnerGroup);
-
-            SetFieldOrProp(sm, "DiagSessionCommToolName", TargetCommTool);
-
-            FieldInfo curField = smType.GetField("_current", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-            if (curField != null)
-
-            {
-
-                object cur = curField.GetValue(sm);
-
-                PopulateSessionParameters(cur, vehProfile);
-
-            }
-
-            FieldInfo baseField = smType.GetField("_baseParameters", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-            if (baseField != null)
-
-            {
-
-                object baseObj = baseField.GetValue(sm);
-
-                PopulateSessionParameters(baseObj, vehProfile);
-
-            }
-
-            FieldInfo sessionField = smType.GetField("_session", BindingFlags.NonPublic | BindingFlags.Instance);
-
-            if (sessionField != null)
-
-            {
-
-                object sessionObj = sessionField.GetValue(sm);
-
-                if (sessionObj != null)
-
-                {
-
-                    FieldInfo sessionsParamField = sessionObj.GetType().GetField("sessionsParameter", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-
-                    if (sessionsParamField != null)
-
-                    {
-
-                        Array sessionsParam = sessionsParamField.GetValue(sessionObj) as Array;
-
-                        if (sessionsParam != null)
-
-                        {
-
-                            for (int i = 0; i < sessionsParam.Length; i++)
-
-                            {
-
-                                object s = sessionsParam.GetValue(i);
-
-                                PopulateSessionParameters(s, vehProfile);
-
-                            }
-
-                        }
-
-                    }
-
-                }
-
-            }
-
-            // Verify
-
-            object activeCur = smType.GetProperty("Current", BindingFlags.Public | BindingFlags.Instance).GetValue(sm, null);
-
-            string activeCulture = activeCur != null ? (string)activeCur.GetType().GetProperty("CultureName").GetValue(activeCur, null) : "null";
-
-            string activeCommTool = activeCur != null ? (string)activeCur.GetType().GetProperty("CommToolName").GetValue(activeCur, null) : "null";
-
-            Console.WriteLine("[Launcher] SessionManager.Current verified: CommTool=" + activeCommTool + ", Culture=" + activeCulture);
-
-        }
-
-        catch (Exception ex)
-
-        {
-
-            Console.WriteLine("[Launcher] PopulateAllSessions error: " + ex);
-
-        }
-
+    static void BindDiagnosticVehicle(object manager)
+    {
+        if (manager == null) return;
+        BindCurrentVehicle();
+        // DiagnosticManager and WorkshopSession keep their own session clones.
+        BindVehicle((ISessionParameters)GetFieldValue(manager, "_currentSession"));
+        BindVehicle((ISessionParameters)GetFieldValue(manager, "_session"));
+        BindVehicle((ISessionParameters)GetFieldValue(GetFieldValue(manager, "_workshopSession"), "_session"));
+        var provider = (Vcc.Vida.DiagSwdl.BizServices.VehicleCommProvider.IVehicleConnectionProvider)
+            GetFieldValue(manager, "_vehicleConnectionProvider");
+        if (provider != null) provider.VehicleProfile = vehProfile;
     }
 
     static void SetProp(Type t, object target, string propName, object val)
@@ -316,14 +187,6 @@ static partial class Program
     {
 
         SetFieldOrProp(target, propName, val);
-
-    }
-
-    static void SetSessionProfile(object sess, object vehProfile)
-
-    {
-
-        PopulateSessionParameters(sess, vehProfile);
 
     }
 

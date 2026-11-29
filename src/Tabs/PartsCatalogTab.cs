@@ -66,7 +66,8 @@ static partial class Program
             ComboBox cboModel = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Location = new Point(64, 13), Width = 150, Font = new Font("Segoe UI", 9.0f) };
             headerPnl.Controls.Add(cboModel);
 
-            CheckBox chkActiveEngine = new CheckBox { Text = "Active Car: D5204T2 (2.0D) Only", AutoSize = true, Location = new Point(222, 15), Font = new Font("Segoe UI", 9.0f, FontStyle.Bold), ForeColor = Color.FromArgb(0, 102, 204), Checked = true };
+            bool knownEngine = !string.IsNullOrEmpty(ActiveVehicle.Engine);
+            CheckBox chkActiveEngine = new CheckBox { Text = knownEngine ? "Active engine: " + ActiveVehicle.Engine : "Active engine unknown", AutoSize = true, Location = new Point(222, 15), Font = new Font("Segoe UI", 9.0f, FontStyle.Bold), ForeColor = Color.FromArgb(0, 102, 204), Checked = knownEngine, Enabled = knownEngine };
             headerPnl.Controls.Add(chkActiveEngine);
 
             Label lblSearch = new Label { Text = "Search:", AutoSize = true, Location = new Point(445, 16), Font = new Font("Segoe UI", 9.0f, FontStyle.Bold), ForeColor = Color.FromArgb(40, 50, 60) };
@@ -264,11 +265,11 @@ static partial class Program
             }
             catch (Exception exM) { Console.WriteLine("[Launcher] Load models error: " + exM.Message); }
 
-            int defIdx = 0;
+            int defIdx = -1;
             for (int i = 0; i < models.Count; i++)
             {
                 cboModel.Items.Add(models[i].Item2);
-                if (models[i].Item1 == 135) defIdx = i; // V70 (08-)
+                if (models[i].Item1 == ActiveVehicle.ModelCid) defIdx = i;
             }
             if (cboModel.Items.Count > 0) cboModel.SelectedIndex = defIdx;
 
@@ -539,7 +540,7 @@ static partial class Program
                 if (selIdx < 0 || selIdx >= models.Count) return;
                 int modelCid = models[selIdx].Item1;
                 string modelName = models[selIdx].Item2;
-                bool activeEng = chkActiveEngine.Checked;
+                bool activeEng = chkActiveEngine.Checked && modelCid == ActiveVehicle.ModelCid;
 
                 treeParts.BeginUpdate();
                 treeParts.Nodes.Clear();
@@ -591,9 +592,10 @@ static partial class Program
                                                   "LEFT JOIN BaseData.dbo.Engine eng ON vp.fkEngine = eng.Id " +
                                                   "LEFT JOIN Lexicon l ON sec.DescriptionId = l.DescriptionId AND l.fkLanguage = 15 " +
                                                   "WHERE cond.ModelCid = @cid AND sec.TypeId = 3 AND sec.VCCSectionId IS NOT NULL " +
-                                                  "AND (eng.Description = 'D5204T2' OR vp.fkEngine IS NULL) " +
+                                                  "AND (eng.Description = @engine OR vp.fkEngine IS NULL) " +
                                                   "ORDER BY FG, SectionTitle";
                                 cmd.Parameters.AddWithValue("@cid", modelCid);
+                                cmd.Parameters.AddWithValue("@engine", ActiveVehicle.Engine);
                             }
                             else
                             {
@@ -721,7 +723,10 @@ static partial class Program
                 lblStatus.Text = string.Format("Model: {0} | {1} active sections across {2} function groups", modelName, totalActiveSections, activeNodeIds.Count);
             };
 
-            cboModel.SelectedIndexChanged += (s, e) => LoadHierarchyAndSections();
+            cboModel.SelectedIndexChanged += (s, e) => {
+                chkActiveEngine.Enabled = knownEngine && cboModel.SelectedIndex == defIdx;
+                LoadHierarchyAndSections();
+            };
             chkActiveEngine.CheckedChanged += (s, e) => LoadHierarchyAndSections();
 
             // AfterSelect: drill down to section and display diagram & parts
