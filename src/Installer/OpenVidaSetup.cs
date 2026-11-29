@@ -2370,8 +2370,8 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
                 // Drop any stale 64-bit-view copy left by earlier installers before registering for the x86 launcher.
                 DummyIsoViewComRegistration.Unregister();
-                DummyIsoViewComRegistration.Register(dllPath);
-                AppendLog("Registered DummyIsoView CGM/ActiveX Replacement in HKCU (32-bit registry view).");
+                string assemblyName = DummyIsoViewComRegistration.Register(dllPath);
+                AppendLog("Registered DummyIsoView CGM/ActiveX Replacement in HKCU (32-bit registry view, Assembly=" + assemblyName + ").");
             }
             catch (Exception ex)
             {

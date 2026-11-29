@@ -1,29 +1,40 @@
 using System;
 using System.IO;
+using System.Reflection;
 using Microsoft.Win32;
 
 // Shared by OpenVidaSetup.exe (AnyCPU) and VidaLauncher.exe (x86).
 // DummyIsoView.dll and VidaLauncher.exe are x86-only, so the IsoView CLSID must be registered in the
 // 32-bit registry view. Writing through Registry.CurrentUser from the 64-bit installer process lands in
 // the 64-bit view, which 32-bit COM activation never consults (REGDB_E_CLASSNOTREG in NavImage.init()).
+// The "Assembly" value must equal the DLL's manifest identity, which is not tied to its file name
+// (build.bat compiles DummyIsoView_new.dll and renames it); a mismatch fails with FUSION_E_REF_DEF_MISMATCH.
 internal static class DummyIsoViewComRegistration
 {
     public const string IsoViewClsid = "{865B2280-2B71-11D1-BC01-006097AC382A}";
     const string ClassName = "IsoViewStub.DummyIsoView";
-    const string AssemblyFullName = "DummyIsoView, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null";
 
     static string ClsidKeyPath(string clsid)
     {
         return @"Software\Classes\CLSID\" + clsid;
     }
 
-    public static void Register(string dllPath)
+    // Reads the manifest identity from metadata only; the assembly is not loaded into the AppDomain or executed.
+    static string GetAssemblyFullName(string dllPath)
     {
-        Register(dllPath, IsoViewClsid);
+        return AssemblyName.GetAssemblyName(dllPath).FullName;
     }
 
-    public static void Register(string dllPath, string clsid)
+    public static string Register(string dllPath)
     {
+        return Register(dllPath, IsoViewClsid);
+    }
+
+    // Returns the Assembly identity that was registered.
+    public static string Register(string dllPath, string clsid)
+    {
+        string fullPath = Path.GetFullPath(dllPath);
+        string assemblyFullName = GetAssemblyFullName(fullPath);
         using (RegistryKey hkcu = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry32))
         using (RegistryKey clsidKey = hkcu.CreateSubKey(ClsidKeyPath(clsid)))
         {
@@ -33,9 +44,9 @@ internal static class DummyIsoViewComRegistration
                 ipsKey.SetValue("", "mscoree.dll");
                 ipsKey.SetValue("ThreadingModel", "Both");
                 ipsKey.SetValue("Class", ClassName);
-                ipsKey.SetValue("Assembly", AssemblyFullName);
+                ipsKey.SetValue("Assembly", assemblyFullName);
                 ipsKey.SetValue("RuntimeVersion", "v4.0.30319");
-                ipsKey.SetValue("CodeBase", new Uri(dllPath).AbsoluteUri);
+                ipsKey.SetValue("CodeBase", new Uri(fullPath).AbsoluteUri);
             }
             using (RegistryKey ctrlKey = clsidKey.CreateSubKey("Control")) { }
             using (RegistryKey miscKey = clsidKey.CreateSubKey("MiscStatus"))
@@ -47,6 +58,7 @@ internal static class DummyIsoViewComRegistration
                 }
             }
         }
+        return assemblyFullName;
     }
 
     public static void Unregister()
@@ -66,8 +78,9 @@ internal static class DummyIsoViewComRegistration
         }
     }
 
-    // True when 32-bit COM activation resolves the CLSID (HKCU or HKLM) to DummyIsoView in an existing file.
-    public static bool IsRegisteredFor32Bit(string clsid)
+    // True when 32-bit COM activation (merged HKCU/HKLM view) resolves the CLSID to dllPath with a matching
+    // Class and an Assembly value equal to the DLL's manifest identity.
+    public static bool IsRegisteredFor32Bit(string clsid, string dllPath)
     {
         using (RegistryKey hkcr = RegistryKey.OpenBaseKey(RegistryHive.ClassesRoot, RegistryView.Registry32))
         using (RegistryKey ipsKey = hkcr.OpenSubKey(@"CLSID\" + clsid + @"\InprocServer32"))
@@ -76,10 +89,14 @@ internal static class DummyIsoViewComRegistration
             if (!string.Equals(ipsKey.GetValue("Class") as string, ClassName, StringComparison.Ordinal)) return false;
 
             string codeBase = ipsKey.GetValue("CodeBase") as string;
-            if (string.IsNullOrEmpty(codeBase)) return true;
+            string registeredAssembly = ipsKey.GetValue("Assembly") as string;
+            if (string.IsNullOrEmpty(codeBase) || string.IsNullOrEmpty(registeredAssembly)) return false;
             try
             {
-                return File.Exists(new Uri(codeBase).LocalPath);
+                string fullPath = Path.GetFullPath(dllPath);
+                if (!string.Equals(new Uri(codeBase).LocalPath, fullPath, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!File.Exists(fullPath)) return false;
+                return string.Equals(new AssemblyName(registeredAssembly).FullName, GetAssemblyFullName(fullPath), StringComparison.OrdinalIgnoreCase);
             }
             catch
             {
@@ -93,10 +110,11 @@ internal static class DummyIsoViewComRegistration
         return EnsureRegistered(dllPath, IsoViewClsid);
     }
 
-    // Repairs installs whose registration is missing from the 32-bit view. Returns true if it wrote one.
+    // Repairs registrations that are missing from the 32-bit view, point elsewhere or carry a stale Assembly
+    // identity. Returns true if it wrote one.
     public static bool EnsureRegistered(string dllPath, string clsid)
     {
-        if (IsRegisteredFor32Bit(clsid) || !File.Exists(dllPath)) return false;
+        if (!File.Exists(dllPath) || IsRegisteredFor32Bit(clsid, dllPath)) return false;
         Register(dllPath, clsid);
         return true;
     }

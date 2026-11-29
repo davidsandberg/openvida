@@ -36,17 +36,17 @@ static partial class Program
         try
         {
             string dllPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DummyIsoView.dll");
-            if (DummyIsoViewComRegistration.EnsureRegistered(dllPath))
+            if (!File.Exists(dllPath))
             {
-                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): missing from 32-bit registry view, re-registered in HKCU -> " + dllPath);
+                Console.WriteLine("[HealthCheck] Warning: IsoView COM (DummyIsoView) not checked, DummyIsoView.dll not found at " + dllPath);
             }
-            else if (DummyIsoViewComRegistration.IsRegisteredFor32Bit(DummyIsoViewComRegistration.IsoViewClsid))
+            else if (DummyIsoViewComRegistration.EnsureRegistered(dllPath))
             {
-                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): Registered.");
+                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): 32-bit registration was missing or stale, re-registered in HKCU -> " + dllPath);
             }
             else
             {
-                Console.WriteLine("[HealthCheck] Warning: IsoView COM (DummyIsoView) not registered and DummyIsoView.dll not found at " + dllPath);
+                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): Registered.");
             }
         }
         catch (Exception ex)
