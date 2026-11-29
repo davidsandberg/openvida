@@ -421,18 +421,11 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
 
             try
             {
-                string clsidKeyPath = @"Software\Classes\CLSID\{865B2280-2B71-11D1-BC01-006097AC382A}";
                 string devDll = @"C:\Users\david\git\openvida\VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\DummyIsoView.dll";
+                DummyIsoViewComRegistration.Unregister();
                 if (File.Exists(devDll))
                 {
-                    using (RegistryKey ipsKey = Registry.CurrentUser.CreateSubKey(clsidKeyPath + @"\InprocServer32"))
-                    {
-                        ipsKey.SetValue("CodeBase", new Uri(devDll).AbsoluteUri);
-                    }
-                }
-                else
-                {
-                    Registry.CurrentUser.DeleteSubKeyTree(clsidKeyPath, false);
+                    DummyIsoViewComRegistration.Register(devDll);
                 }
             }
             catch { }
@@ -2374,32 +2367,11 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             try
             {
                 string dllPath = Path.Combine(targetDir, @"VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\DummyIsoView.dll");
-                string codeBaseUri = new Uri(dllPath).AbsoluteUri;
-                string clsidKeyPath = @"Software\Classes\CLSID\{865B2280-2B71-11D1-BC01-006097AC382A}";
 
-                using (RegistryKey clsidKey = Registry.CurrentUser.CreateSubKey(clsidKeyPath))
-                {
-                    clsidKey.SetValue("", "IsoViewStub.DummyIsoView");
-                    using (RegistryKey ipsKey = clsidKey.CreateSubKey("InprocServer32"))
-                    {
-                        ipsKey.SetValue("", "mscoree.dll");
-                        ipsKey.SetValue("ThreadingModel", "Both");
-                        ipsKey.SetValue("Class", "IsoViewStub.DummyIsoView");
-                        ipsKey.SetValue("Assembly", "DummyIsoView, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null");
-                        ipsKey.SetValue("RuntimeVersion", "v4.0.30319");
-                        ipsKey.SetValue("CodeBase", codeBaseUri);
-                    }
-                    using (RegistryKey ctrlKey = clsidKey.CreateSubKey("Control")) { }
-                    using (RegistryKey miscKey = clsidKey.CreateSubKey("MiscStatus"))
-                    {
-                        miscKey.SetValue("", "0");
-                        using (RegistryKey m1 = miscKey.CreateSubKey("1"))
-                        {
-                            m1.SetValue("", "131473");
-                        }
-                    }
-                }
-                AppendLog("Registered DummyIsoView CGM/ActiveX Replacement in HKCU.");
+                // Drop any stale 64-bit-view copy left by earlier installers before registering for the x86 launcher.
+                DummyIsoViewComRegistration.Unregister();
+                DummyIsoViewComRegistration.Register(dllPath);
+                AppendLog("Registered DummyIsoView CGM/ActiveX Replacement in HKCU (32-bit registry view).");
             }
             catch (Exception ex)
             {

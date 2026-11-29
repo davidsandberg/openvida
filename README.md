@@ -179,7 +179,7 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
    - Enables Mixed Mode Authentication (`LoginMode = 2`) and static TCP/IP port `1433`.
    - Attaches all 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`.
    - Creates and maps the `ASUser` and `PPUsers` logins (`db_owner`) across all 9 databases and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix.
-7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in `HKCU\Software\Classes\CLSID` (eliminating IsoView ActiveX errors), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.
+7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in the **32-bit** per-user COM view (`HKCU\Software\Classes\WOW6432Node\CLSID` on 64-bit Windows) so the x86 `VidaLauncher.exe` can create the IsoView control (eliminating IsoView ActiveX / `REGDB_E_CLASSNOTREG` errors; `VidaLauncher.exe` also re-registers it at startup if the entry is missing), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.
 
 > **Persistent Setup Logging & Error Diagnostics (`OpenVidaSetup.log`)**  
 > Every command, file operation, SQL query, and error trace is written in real time to **`<TargetDir>\OpenVidaSetup.log`** (and mirrored in `%TEMP%\OpenVidaSetup.log`). Both the installation progress screen and completion screen include a **`[📄 Open Setup Log]`** button, and if any error occurs during installation, the wizard presents a clear diagnostic message and offers to open `OpenVidaSetup.log` directly in Notepad.
