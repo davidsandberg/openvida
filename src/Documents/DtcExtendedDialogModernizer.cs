@@ -37,15 +37,7 @@ static partial class Program
 
             dlg.Icon = mainForm != null ? mainForm.Icon : null;
 
-            int targetW = Math.Min(1150, Screen.PrimaryScreen.WorkingArea.Width - 60);
-
-            int targetH = Math.Min(800, Screen.PrimaryScreen.WorkingArea.Height - 60);
-
-            dlg.Size = new Size(targetW, targetH);
-
-            dlg.StartPosition = FormStartPosition.CenterScreen;
-
-            dlg.Location = new Point(Math.Max(0, (Screen.PrimaryScreen.WorkingArea.Width - dlg.Width) / 2), Math.Max(0, (Screen.PrimaryScreen.WorkingArea.Height - dlg.Height) / 2));
+            dlg.Size = new Size(1150, 800);
 
             Font modernFont = new Font("Segoe UI", 9.25f);
 
@@ -93,9 +85,10 @@ static partial class Program
 
             {
 
-                int btnY = dlg.ClientSize.Height - 42;
+                Control container = btnClose != null ? btnClose.Parent : dlg;
+                int btnY = container.ClientSize.Height - 42;
 
-                int right = dlg.ClientSize.Width - 14;
+                int right = container.ClientSize.Width - 14;
 
                 if (btnClose != null)
 
@@ -370,6 +363,7 @@ static partial class Program
             };
 
             dlg.ResumeLayout(true);
+            WindowLayout.PrepareDialog(dlg, mainForm);
 
             Console.WriteLine("[Launcher] Successfully modernized DtcExtendedViewDialog!");
 

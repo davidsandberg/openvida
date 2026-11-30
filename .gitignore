@@ -38,3 +38,4 @@ VIDA/*
 !VIDA/jboss/standalone/deployments/VidaEar.ear/VidaWeb.war/Diagnostics/WebView2Loader.dll
 !VIDA/jboss/standalone/deployments/VidaEar.ear/VidaWeb.war/Diagnostics/runtimes/win-x86/native/WebView2Loader.dll
 ewd/
+.layout-test/
