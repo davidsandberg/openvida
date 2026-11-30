@@ -111,6 +111,39 @@ VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\VidaLaunch
 
 ---
 
+## Checking GUI layout without replacing a running installation
+
+From a separate checkout/worktree, run this PowerShell command (adjust the two
+installed resource paths if needed):
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\test-layout.ps1 `
+  -DiagnosticsPath 'C:\OpenVIDA\VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics' `
+  -WiringDiagramsPath 'C:\OpenVIDA\VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\wiring_diagrams' `
+  -WithGui -Launch
+```
+
+The script compiles into a new, ignored `.layout-test` subdirectory, copying
+reference DLLs and resources without replacing any installed files or stopping
+existing processes. The optional wiring path is junctioned for read-only access
+to large static documents. Logs remain in the checkout's `logs` directory.
+`-WithGui` runs the actual tabs in mock mode, checks window/control bounds and
+scroll reachability, and saves a report and laptop screenshots beside the test
+executable. It needs the existing local VIDA databases. Omit it for the standalone
+layout regression tests and compile check only. `-Launch` then opens the isolated
+launcher with `--mock --no-ipc`; the latter prevents the test instance from
+receiving MCP requests intended for an already running launcher.
+
+The main window and dialogs fit their monitor's working area, including non-primary
+monitors and the taskbar. Toolbars wrap when necessary. Legacy VIDA panels retain
+their design size inside a scrollable viewport; use the scrollbars on smaller
+windows to reach lower/right-hand controls. DPI awareness is intentionally
+unchanged to preserve the proprietary WinForms/ActiveX layout. Tests at smaller
+logical sizes are not a substitute for testing Windows' actual 125%/150% DPI
+settings. New layout code is compiled with `/langversion:4` in the standalone
+tests; the full launcher uses the existing compiler defaults because existing
+WebView2 code uses `async`/`await`.
+
 ## 📬 Submitting a Pull Request
 
 1. **Fork** the repository and create a feature branch (`git checkout -b feature/tactrix-j2534-support`).

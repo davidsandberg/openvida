@@ -136,9 +136,7 @@ static partial class Program
 
             docForm.Text = fullTitle;
 
-            docForm.Size = new Size(1100, 780);
-
-            docForm.StartPosition = FormStartPosition.CenterScreen;
+            WindowLayout.ConfigureWindow(docForm, owner, new Size(1100, 780), new Size(480, 320));
 
             if (owner != null && owner.Icon != null) docForm.Icon = owner.Icon;
 

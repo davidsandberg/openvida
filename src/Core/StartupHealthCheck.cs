@@ -164,6 +164,7 @@ static partial class Program
                 btnPanel.Controls.AddRange(new Control[] { btnRestart, btnRetry, btnIgnore, btnExit });
                 dlg.Controls.AddRange(new Control[] { header, lblMsg, btnPanel });
 
+                WindowLayout.PrepareDialog(dlg, null);
                 dlg.ShowDialog();
 
                 if (actionChosen == 1)

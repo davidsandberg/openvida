@@ -17,13 +17,14 @@ using Vcc.Vida.DiagSwdl.UI.Diagnostics;
 static partial class Program
 {
     private static volatile bool _ipcServerRunning = false;
+    private static bool _disableIpcServer = false;
     private static Thread _ipcListenerThread = null;
     private static readonly JavaScriptSerializer _ipcJson = new JavaScriptSerializer();
     public const string OpenVidaPipeName = "openvida_rpc";
 
     public static void StartOpenVidaIpcServer()
     {
-        if (_ipcServerRunning) return;
+        if (_disableIpcServer || _ipcServerRunning) return;
 
         try
         {
@@ -44,6 +45,7 @@ static partial class Program
 
     public static void StopOpenVidaIpcServer()
     {
+        if (_disableIpcServer) return;
         _ipcServerRunning = false;
         try
         {
