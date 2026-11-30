@@ -154,6 +154,8 @@ static partial class Program
                     resp["battery_v"] = Math.Round(_lastKnownVoltVal, 2);
                     resp["key_position"] = _lastKnownKeyPos.ToString();
                     resp["profile_id"] = TargetProfile;
+                    resp["vin"] = TargetVIN;
+                    resp["vehicle"] = ActiveVehicle.Summary;
                     break;
 
                 case "get_status":
@@ -166,6 +168,8 @@ static partial class Program
                     resp["key_position"] = _lastKnownKeyPos.ToString();
                     resp["connection_state"] = _lastKnownState.ToString();
                     resp["profile_id"] = TargetProfile;
+                    resp["vin"] = TargetVIN;
+                    resp["vehicle"] = ActiveVehicle.Summary;
                     resp["hardware_owner"] = "OpenVIDA VidaLauncher (Exclusive DiCE J2534 Handler)";
                     resp["session_active"] = true;
                     break;

@@ -59,7 +59,7 @@ static partial class Program
                 ? "🟢 0 DTCs (Clean)"
                 : string.Format("⚠️ {0} DTC{1} Stored", count, count == 1 ? "" : "s");
 
-            _topBarLblInfo.Text = string.Format("|  Volvo V70 (08-), MY 2011, D5204T2  |  {0}  |", dtcText);
+            _topBarLblInfo.Text = ActiveVehicle.Summary + "  |  " + dtcText;
         }
         catch {}
     }
@@ -531,7 +531,7 @@ static partial class Program
             // Export updated dual readout
             try
             {
-                ReadoutExporter.ExportLatestReadout(TargetVIN);
+                ReadoutExporter.ExportLatestReadout(ActiveVehicle);
             }
             catch {}
 

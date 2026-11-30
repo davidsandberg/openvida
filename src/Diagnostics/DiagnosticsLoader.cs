@@ -117,7 +117,11 @@ static partial class Program
 
         Console.WriteLine("[Launcher] Calling diag.LoadControl()...");
 
-                diag.LoadControl();
+                // VIDA creates the session and then clones it into the diagnostic forms.
+                // Supply the fallback profile before those forms initialize, not after a scan.
+                SessionManager.Instance.CreationEvent += BindCurrentVehicle;
+                try { diag.LoadControl(); }
+                finally { SessionManager.Instance.CreationEvent -= BindCurrentVehicle; }
 
                 Console.WriteLine("[Launcher] diag.LoadControl() succeeded!");
 
@@ -161,7 +165,7 @@ static partial class Program
 
                                     PropertyInfo dvcProp = wf.GetType().GetProperty("DisableVehicleCheck");
 
-                                    if (dvcProp != null) dvcProp.SetValue(wf, true, null);
+                                    if (dvcProp != null) dvcProp.SetValue(wf, IsMockSimulation, null);
 
                                     FieldInfo sessField = wf.GetType().GetField("_session", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -186,7 +190,7 @@ static partial class Program
                                     }
 
                                     FieldInfo initResField = viType.GetField("_initResult", BindingFlags.NonPublic | BindingFlags.Instance);
-                                    if (initResField != null)
+                                    if (IsMockSimulation && initResField != null)
                                     {
                                         Type wfInitType = typeof(Vcc.Vida.DiagSwdl.Workflow.VehicleInformation.VehicleInformationWF).Assembly.GetType("Vcc.Vida.DiagSwdl.Workflow.VehicleInformation.WfInitResult");
                                         Type wfInitEnum = typeof(Vcc.Vida.DiagSwdl.Workflow.VehicleInformation.VehicleInformationWF).Assembly.GetType("Vcc.Vida.DiagSwdl.Workflow.VehicleInformation.WfInit");
@@ -208,7 +212,7 @@ static partial class Program
 
                                 internalReadoutBtn = btnField.GetValue(vehInfoInstance) as Control;
 
-                                if (internalReadoutBtn != null)
+                                if (IsMockSimulation && internalReadoutBtn != null)
 
                                 {
 
@@ -242,7 +246,7 @@ static partial class Program
 
                 if (mgr != null) ConfigureAllCommTools(mgr, new HashSet<object>(), CurrentCommToolEnumValue);
 
-                PopulateAllSessions(vehProfile);
+                BindDiagnosticVehicle(mgr);
 
                 // Attach WorkshopSession to the existing database session (for offline DTC viewing & diagnostics)
 

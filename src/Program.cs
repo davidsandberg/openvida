@@ -28,12 +28,6 @@ static partial class Program
 
     public static bool IsMockSimulation = false;
 
-    const string TargetVIN = "YV1BW5251B1189886";
-
-    const string TargetProfile = "0b00c8af84add183";
-
-    const string TargetPartnerGroup = "1002";
-
     public static string TargetCommTool
     {
         get { return CommToolManager.CurrentToolName; }
@@ -77,7 +71,7 @@ static partial class Program
     static Action _refreshVehCommStatusAction = null;
     static Control internalReadoutBtn = null;
     static object vehInfoInstance = null;
-    static object vehProfile = null;
+    static VehicleProfile vehProfile = null;
     static object diceEnumValue = null;
     static object j2534EnumValue = null;
     static Button TopBarDeviceSelectButton = null;
@@ -90,56 +84,11 @@ static partial class Program
         if (string.Equals(newTool.Name, CommToolManager.CurrentToolName, StringComparison.OrdinalIgnoreCase))
             return;
 
-        if (IsDiceConnected)
-        {
-            var dr = MessageBox.Show(
-                "Changing the diagnostic adapter will disconnect the active car session.\r\n\r\nSwitch adapter to: " + newTool.DisplayName + "?",
-                "Switch Diagnostic Adapter",
-                MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question);
-            if (dr != DialogResult.Yes) return;
-            DisconnectCarStatus();
-        }
-
+        if (MessageBox.Show("Restart and identify the vehicle on " + newTool.DisplayName + "?",
+            "Switch diagnostic adapter", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (IsDiceConnected) DisconnectCarStatus();
         CommToolManager.SelectTool(newTool);
-        Logger.Info("CommTool", "Switched diagnostic communication adapter to: " + newTool.DisplayName);
-
-        if (vehInfoInstance != null)
-        {
-            try
-            {
-                FieldInfo viCtName = vehInfoInstance.GetType().GetField("_commToolName", BindingFlags.NonPublic | BindingFlags.Instance);
-                if (viCtName != null) viCtName.SetValue(vehInfoInstance, TargetCommTool);
-            }
-            catch {}
-        }
-        if (_cachedVehInfoInstance != null && _cachedVehInfoInstance != vehInfoInstance)
-        {
-            try
-            {
-                FieldInfo viCtName = _cachedVehInfoInstance.GetType().GetField("_commToolName", BindingFlags.NonPublic | BindingFlags.Instance);
-                if (viCtName != null) viCtName.SetValue(_cachedVehInfoInstance, TargetCommTool);
-            }
-            catch {}
-        }
-
-        if (_mainLauncherForm != null)
-        {
-            ConfigureAllCommTools(_mainLauncherForm, new HashSet<object>(), CurrentCommToolEnumValue);
-        }
-
-        _activeVehicleCommunicationWf = null;
-        vehCommInitialized = false;
-
-        if (TopBarDeviceSelectButton != null && !TopBarDeviceSelectButton.IsDisposed)
-        {
-            TopBarDeviceSelectButton.Text = "🔌 " + newTool.Name + " ▾";
-        }
-        if (TopBarCarStatusLabel != null && !TopBarCarStatusLabel.IsDisposed)
-        {
-            TopBarCarStatusLabel.Text = "⚪ " + newTool.Name;
-            TopBarCarStatusLabel.ForeColor = Color.FromArgb(100, 110, 120);
-        }
+        Application.Restart();
     }
 
     [STAThread]
@@ -343,6 +292,8 @@ static partial class Program
 
         };
 
+        if (!SelectStartupVehicle()) return;
+
         Form mainForm = new Form();
 
         _mainLauncherForm = mainForm;
@@ -464,7 +415,7 @@ static partial class Program
         topBar.Controls.Add(txtVin);
 
         Label lblInfo = new Label();
-        lblInfo.Text = "|  Volvo V70 (08-), MY 2011, D5204T2  |  13 DTCs Stored  |";
+        lblInfo.Text = ActiveVehicle.Summary;
         lblInfo.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
         lblInfo.ForeColor = Color.FromArgb(60, 64, 67);
         lblInfo.AutoSize = true;
@@ -608,6 +559,7 @@ static partial class Program
             }
         };
         btnDevice.SizeChanged += (s, e) => repositionConnectBtn();
+        lblInfo.SizeChanged += (s, e) => repositionConnectBtn();
         TopBarCarStatusLabel.SizeChanged += (s, e) => repositionConnectBtn();
 
         Action triggerDiceToggle = () =>
@@ -1202,6 +1154,7 @@ static partial class Program
         diag.LogPath = Path.Combine(vidaPath, @"System\Log\Diagnostics\");
 
         diag.CommToolName = TargetCommTool;
+        Vcc.Vida.DiagSwdl.UI.CommToolSetting.Instance.SelectedCommToolName = TargetCommTool;
 
         Type dmTypeInit = typeof(DiagnosticMainForm).Assembly.GetType("Vcc.Vida.DiagSwdl.UI.Diagnostics.DiagnosticManager");
 
@@ -1277,6 +1230,10 @@ static partial class Program
 
         diag.ProfileId = TargetProfile;
 
+        diag.Model = ActiveVehicle.ModelCid.ToString(CultureInfo.InvariantCulture);
+        diag.ModelYear = ActiveVehicle.ProfileYear;
+        diag.Chassis = TargetVIN.Substring(11);
+
         mainForm.Controls.Add(diag);
 
         mainForm.Controls.Add(topBar);
@@ -1300,9 +1257,8 @@ static partial class Program
             try { j2534EnumValue = Enum.Parse(commToolTypeEnum, "J2534"); } catch {}
         }
 
-        Type vpType = typeof(DiagApplication).Assembly.GetType("Vcc.Vida.DiagSwdl.Core.VehicleProfile");
-
-        vehProfile = Activator.CreateInstance(vpType, new object[] { TargetProfile });
+        nativeVehicle = ActiveVehicle.CreateVehicle();
+        vehProfile = new VehicleProfile(new[] { TargetProfile }, TargetProfile, nativeVehicle);
 
         _cachedVehicleProfile = vehProfile;
 
