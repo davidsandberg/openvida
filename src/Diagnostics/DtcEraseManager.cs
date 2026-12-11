@@ -252,6 +252,7 @@ static partial class Program
                 dlg.AcceptButton = btnConfirm;
                 dlg.CancelButton = btnCancel;
 
+                WindowLayout.PrepareDialog(dlg, parent);
                 return dlg.ShowDialog(parent) == DialogResult.OK;
             }
         }
@@ -364,6 +365,7 @@ static partial class Program
                 dlg.Controls.Add(pnlBottom);
                 dlg.AcceptButton = btnOk;
 
+                WindowLayout.PrepareDialog(dlg, parent);
                 dlg.ShowDialog(parent);
             }
         }
@@ -641,6 +643,8 @@ static partial class Program
             btnClearAll.Cursor = Cursors.Hand;
             _btnFtClearAll = btnClearAll;
             bar.Controls.Add(btnClearAll);
+
+            WindowLayout.WrapToolbar(bar, new Control[] { btnInitial, btnDelivery, lblStatus, btnReRead, btnClearAll });
 
             // Tab synchronization helpers
             Action<int> updateTabHighlights = (tabIdx) =>
