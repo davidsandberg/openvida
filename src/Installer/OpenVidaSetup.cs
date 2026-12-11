@@ -1103,7 +1103,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             // 2. VIDA 2014D Prerequisite Source
             Label lblVidaSrc = new Label
             {
-                Text = "2. VIDA 2014D Data Source (Required — .7z/.zip archive, Win7-x86-Vida.ova/.vmdk, or VIDA folder):",
+                Text = "2. VIDA 2014D Data Source (Required — VIDA 2014D .iso, .7z/.zip, .ova/.vmdk, or VIDA folder):",
                 Font = new Font("Segoe UI", 9.25f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 41, 59),
                 Location = new Point(4, 66),
@@ -1125,8 +1125,8 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             {
                 using (OpenFileDialog ofd = new OpenFileDialog())
                 {
-                    ofd.Title = "Select VIDA 2014D Data Archive or VirtualBox Appliance";
-                    ofd.Filter = "VIDA Archives & VM Images (*.7z;*.zip;*.ova;*.vmdk;*.iso;*.rar)|*.7z;*.zip;*.ova;*.vmdk;*.iso;*.rar|All Files (*.*)|*.*";
+                    ofd.Title = "Select VIDA 2014D Installation ISO, Data Archive or VirtualBox Appliance";
+                    ofd.Filter = "VIDA 2014D ISO, Archives & VM Images (*.iso;*.7z;*.zip;*.ova;*.vmdk;*.rar)|*.iso;*.7z;*.zip;*.ova;*.vmdk;*.rar|VIDA 2014D Installation ISO (*.iso)|*.iso|All Files (*.*)|*.*";
                     if (ofd.ShowDialog() == DialogResult.OK)
                         _txtVidaSource.Text = ofd.FileName;
                 }
@@ -1138,7 +1138,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             {
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
                 {
-                    fbd.Description = "Select Existing VIDA Folder (containing db, jboss, jdk)";
+                    fbd.Description = "Select an existing VIDA folder (containing db and jboss) or a mounted / extracted VIDA 2014D installation ISO (containing DB and Application)";
                     if (fbd.ShowDialog() == DialogResult.OK)
                         _txtVidaSource.Text = fbd.SelectedPath;
                 }
@@ -1285,6 +1285,11 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                 Path.Combine(baseDir, @"..\openvida-install\Win7-x86-Vida.ova"),
                 Path.Combine(userProfile, @"git\openvida-install\Win7-x86-Vida.ova"),
                 Path.Combine(userProfile, @"git\openvida-install\OpenVIDA_Data_2014D.7z"),
+                Path.Combine(baseDir, "Volvo2014Dmulti.iso"),
+                Path.Combine(baseDir, @"..\Volvo2014Dmulti.iso"),
+                Path.Combine(baseDir, @"..\openvida-install\Volvo2014Dmulti.iso"),
+                Path.Combine(userProfile, @"git\openvida-install\Volvo2014Dmulti.iso"),
+                Path.Combine(userProfile, @"Downloads\Volvo2014Dmulti.iso"),
                 Path.Combine(baseDir, "VIDA")
             };
             foreach (string c in candidates)
@@ -1341,7 +1346,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
 
             if (!vidaOk)
             {
-                _lblSourceValidation.Text = "⚠️ Please select a valid VIDA 2014D source file (.7z, .zip, .ova, .vmdk) or existing VIDA directory.";
+                _lblSourceValidation.Text = "⚠️ Please select a valid VIDA 2014D source: installation .iso, .7z/.zip archive, .ova/.vmdk, or existing VIDA directory.";
                 _lblSourceValidation.BackColor = Color.FromArgb(254, 243, 199);
                 _lblSourceValidation.ForeColor = Color.FromArgb(146, 64, 14);
             }
@@ -1537,7 +1542,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                 }
                 if (string.IsNullOrEmpty(vidaSrc) || (!File.Exists(vidaSrc) && !Directory.Exists(vidaSrc)))
                 {
-                    MessageBox.Show("Please select a valid VIDA 2014D data source (archive, .ova/.vmdk, or folder).", "OpenVIDA Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Please select a valid VIDA 2014D data source (installation ISO, archive, .ova/.vmdk, or folder).", "OpenVIDA Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
                 if (!string.IsNullOrEmpty(ewdSrc) && !File.Exists(ewdSrc) && !Directory.Exists(ewdSrc))
@@ -1684,6 +1689,12 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
         private void ExecuteInstallation(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut)
         {
             targetDir = Path.GetFullPath(targetDir);
+            _targetLogFilePath = null;
+            AppendLog("Target installation directory: " + targetDir);
+
+            UpdateProgress(5, "Step 1/7: Verifying VIDA & EWD source file contents...");
+            VerifyInstallationSources(vidaSrc, ewdSrc);
+
             Directory.CreateDirectory(targetDir);
 
             // Mirror existing temp log to targetDir\OpenVidaSetup.log
@@ -1695,24 +1706,15 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             }
             catch { }
 
-            AppendLog("Target installation directory: " + targetDir);
             AppendLog("Persistent setup log file: " + GetActiveLogPath());
 
-            // Step A: Unpack embedded OpenVIDA payload (includes tools\7z.exe, VidaLauncher.exe, DummyIsoView.dll, DiCE\Tools\Driver_amd64, etc.)
-            UpdateProgress(5, "Step 1/7: Extracting OpenVIDA core binaries & tools...");
+            // Deploy the payload only after every selected source has passed pre-flight.
+            UpdateProgress(10, "Step 2/7: Extracting OpenVIDA core binaries & tools...");
             ExtractOpenVidaPayload(targetDir);
 
             string sevenZipExe = Path.Combine(targetDir, @"tools\7z.exe");
             if (!File.Exists(sevenZipExe))
                 sevenZipExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"tools\7z.exe");
-
-            // Step B: Pre-Flight Content Validation of VIDA & EWD Data Sources
-            UpdateProgress(10, "Step 2/7: Verifying VIDA & EWD source file contents...");
-            VerifyVidaDataSourceContent(vidaSrc, sevenZipExe);
-            if (!string.IsNullOrEmpty(ewdSrc))
-            {
-                VerifyEwdDataSourceContent(ewdSrc, sevenZipExe);
-            }
 
             // Step C: Install / Extract VIDA 2014D Prerequisite Data
             UpdateProgress(18, "Step 3/7: Deploying VIDA 2014D runtime & databases...");
@@ -1814,10 +1816,119 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             }
         }
 
+        private void VerifyInstallationSources(string vidaSrc, string ewdSrc)
+        {
+            // A retry must inspect the current source, not a cached listing from an earlier deployment.
+            _vidaMediaProbePath = null;
+            string scratchDir = Path.Combine(Path.GetTempPath(), "OpenVidaPreflight_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string sevenZipExe = ExtractPreflightTools(scratchDir);
+                VerifyVidaDataSourceContent(vidaSrc, sevenZipExe);
+                if (!string.IsNullOrEmpty(ewdSrc))
+                    VerifyEwdDataSourceContent(ewdSrc, sevenZipExe);
+                AppendLog("Source pre-flight passed. The installation target has not been modified.");
+            }
+            finally
+            {
+                // Cached media callbacks use the temporary 7-Zip, which must not be reused during deployment.
+                _vidaMediaProbePath = null;
+                _vidaInstallMedia = null;
+                _vidaArchiveEntries = null;
+                try
+                {
+                    if (Directory.Exists(scratchDir)) Directory.Delete(scratchDir, true);
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("Warning: could not remove temporary pre-flight tools " + scratchDir + ": " + ex.Message);
+                }
+            }
+        }
+
+        private string ExtractPreflightTools(string scratchDir)
+        {
+            string[] toolNames = new string[] { "7z.exe", "7z.dll" };
+            Directory.CreateDirectory(scratchDir);
+            using (Stream payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenVidaPayload.zip"))
+            {
+                if (payload != null)
+                {
+                    using (ZipArchive archive = new ZipArchive(payload, ZipArchiveMode.Read))
+                    {
+                        foreach (ZipArchiveEntry entry in archive.Entries)
+                        {
+                            foreach (string name in toolNames)
+                            {
+                                if (entry.FullName.Replace('/', '\\').Equals(@"tools\" + name, StringComparison.OrdinalIgnoreCase))
+                                    entry.ExtractToFile(Path.Combine(scratchDir, name), true);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (string name in toolNames)
+                        File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"tools\" + name), Path.Combine(scratchDir, name));
+                }
+            }
+            foreach (string name in toolNames)
+            {
+                if (!File.Exists(Path.Combine(scratchDir, name)))
+                    throw new Exception("Cannot verify installation sources: the OpenVIDA payload is missing tools\\" + name + ". The installation target has not been modified.");
+            }
+            return Path.Combine(scratchDir, "7z.exe");
+        }
+
+        // Result of probing the selected VIDA source. Reset when the temporary pre-flight tools are removed.
+        private string _vidaMediaProbePath;
+        private VidaInstallMedia _vidaInstallMedia;
+        private Dictionary<string, string> _vidaArchiveEntries;
+
+        private VidaInstallMedia TryOpenVidaInstallMedia(string vidaSrc, string sevenZipExe)
+        {
+            if (_vidaMediaProbePath != null && _vidaMediaProbePath.Equals(vidaSrc, StringComparison.OrdinalIgnoreCase))
+                return _vidaInstallMedia;
+
+            _vidaMediaProbePath = null;
+            _vidaInstallMedia = null;
+            _vidaArchiveEntries = null;
+
+            Action<string> log = AppendLog;
+            Action<string> run7z = a => RunProcessLogged(sevenZipExe, a, true);
+
+            if (Directory.Exists(vidaSrc))
+            {
+                if (VidaInstallMedia.IsMediaFolder(vidaSrc))
+                    _vidaInstallMedia = VidaInstallMedia.FromFolder(vidaSrc, log, run7z);
+            }
+            else if (File.Exists(vidaSrc) && File.Exists(sevenZipExe))
+            {
+                string ext = Path.GetExtension(vidaSrc).ToLowerInvariant();
+                if (ext != ".ova" && ext != ".vmdk")
+                {
+                    string listing = RunProcessCaptureOutput(sevenZipExe, string.Format("l -slt \"{0}\"", vidaSrc), true);
+                    _vidaArchiveEntries = VidaInstallMedia.ParseSltListing(listing);
+                    if (VidaInstallMedia.IsMediaListing(_vidaArchiveEntries))
+                        _vidaInstallMedia = VidaInstallMedia.FromArchive(vidaSrc, _vidaArchiveEntries, log, run7z);
+                }
+            }
+
+            _vidaMediaProbePath = vidaSrc;
+            return _vidaInstallMedia;
+        }
+
         private void VerifyVidaDataSourceContent(string vidaSrc, string sevenZipExe)
         {
             vidaSrc = Path.GetFullPath(vidaSrc);
             AppendLog("Verifying VIDA 2014D data source structure: " + vidaSrc);
+
+            VidaInstallMedia media = TryOpenVidaInstallMedia(vidaSrc, sevenZipExe);
+            if (media != null)
+            {
+                media.Verify();
+                return;
+            }
 
             if (Directory.Exists(vidaSrc))
             {
@@ -1825,16 +1936,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                 if (Directory.Exists(Path.Combine(vidaSrc, "VIDA")) && Directory.Exists(Path.Combine(vidaSrc, @"VIDA\db")))
                     checkDir = Path.Combine(vidaSrc, "VIDA");
 
-                string baseDataMdf = Path.Combine(checkDir, @"db\BaseData_Data.MDF");
-                string carComMdf = Path.Combine(checkDir, @"db\CarComRT_Data.MDF");
-                if (!File.Exists(baseDataMdf) || !File.Exists(carComMdf))
-                {
-                    throw new Exception(
-                        "Invalid VIDA 2014D folder selected:\r\n" +
-                        "Could not find required SQL database files (db\\BaseData_Data.MDF and db\\CarComRT_Data.MDF) inside:\r\n" +
-                        vidaSrc + "\r\n\r\nPlease point to a valid VIDA 2014D directory or archive.");
-                }
-                AppendLog("Verified VIDA folder contains required database files (BaseData_Data.MDF, CarComRT_Data.MDF).");
+                VidaInstallMedia.VerifyInstalledLayout(vidaSrc, rel => File.Exists(Path.Combine(checkDir, rel)), AppendLog);
                 return;
             }
 
@@ -1873,16 +1975,11 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             }
             else
             {
-                string listOutput = RunProcessCaptureOutput(sevenZipExe, string.Format("l \"{0}\"", vidaSrc), true);
-                string lower = listOutput.ToLowerInvariant();
-                if (!lower.Contains("basedata_data.mdf") && !lower.Contains("carcomrt_data.mdf"))
-                {
-                    throw new Exception(
-                        "Invalid VIDA 2014D archive selected:\r\n" +
-                        "The archive '" + Path.GetFileName(vidaSrc) + "' does not contain the VIDA database files (BaseData_Data.MDF / CarComRT_Data.MDF).\r\n\r\n" +
-                        "Please select a valid OpenVIDA_Data_2014D.7z archive, Win7-x86-Vida.ova, or VIDA folder.");
-                }
-                AppendLog("Verified VIDA archive contains required database files.");
+                Dictionary<string, string> entries = _vidaArchiveEntries ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                VidaInstallMedia.VerifyInstalledLayout(
+                    "Archive: " + vidaSrc + " (neither the VIDA 2014D installation ISO nor a complete archive of an installed VIDA folder)",
+                    VidaInstallMedia.ArchiveLayoutLookup(entries),
+                    AppendLog);
             }
         }
 
@@ -1987,6 +2084,13 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             vidaSrc = Path.GetFullPath(vidaSrc);
             string targetVidaDir = Path.Combine(targetDir, "VIDA");
             Directory.CreateDirectory(targetVidaDir);
+
+            VidaInstallMedia media = TryOpenVidaInstallMedia(vidaSrc, sevenZipExe);
+            if (media != null)
+            {
+                media.Deploy(targetDir);
+                return;
+            }
 
             if (Directory.Exists(vidaSrc))
             {
@@ -2645,6 +2749,589 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             {
                 return false;
             }
+        }
+    }
+
+    /// <summary>
+    /// Original VIDA 2014D installation media (e.g. Volvo2014Dmulti.iso), either as an ISO image read through 7-Zip
+    /// or as a mounted / extracted copy of it. The media ships the SQL databases as DB\*.zip (original MDF + LDF pairs)
+    /// and the VIDA Diagnostics client assemblies under Application\Deploy\VidaEar.ear\VidaWeb.war\Diagnostics.
+    /// </summary>
+    internal sealed class VidaInstallMedia
+    {
+        public const string DiagnosticsMediaDir = @"Application\Deploy\VidaEar.ear\VidaWeb.war\Diagnostics";
+        public const string DiagnosticsTargetDir = @"VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics";
+        public const string InstalledDiagnosticsDir = @"jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics";
+        private const string StagingDirName = "_temp_vida_media_extract";
+        private const int MaxListedPerGroup = 12;
+
+        internal sealed class MediaDatabase
+        {
+            public readonly string Container;
+            public readonly string DataFile;
+            public readonly string LogFile;
+
+            public MediaDatabase(string container, string dataFile, string logFile)
+            {
+                Container = container;
+                DataFile = dataFile;
+                LogFile = logFile;
+            }
+
+            // Container is null when the MDF/LDF pair is stored loose in the media's DB folder.
+            public string[] MediaEntries
+            {
+                get
+                {
+                    return Container != null
+                        ? new string[] { Container }
+                        : new string[] { @"DB\" + DataFile, @"DB\" + LogFile };
+                }
+            }
+        }
+
+        // Same 9 databases (and file names) that ConfigureSqlServerAndDatabases attaches from VIDA\db.
+        public static readonly MediaDatabase[] Databases = new MediaDatabase[]
+        {
+            new MediaDatabase(@"DB\basedata.zip", "BaseData_Data.MDF", "BaseData_log.LDF"),
+            new MediaDatabase(@"DB\EPC.zip", "EPC_Data.mdf", "EPC_Log.ldf"),
+            new MediaDatabase(@"DB\VidaLocalDatabases.zip", "AccessServer.mdf", "AccessServer.ldf"),
+            new MediaDatabase(@"DB\DiagSWDLRepository.zip", "DiagSwdlRepository_Data.MDF", "DiagSwdlRepository_log.LDF"),
+            new MediaDatabase(@"DB\CarComRT.zip", "CarComRT_Data.MDF", "CarComRT_Log.LDF"),
+            new MediaDatabase(@"DB\VidaLocalDatabases.zip", "DiagSwdlSession_Data.MDF", "DiagSwdlSession_Log.LDF"),
+            new MediaDatabase(@"DB\DiceTiming.zip", "DiceTiming_Data.MDF", "DiceTiming_Log.LDF"),
+            new MediaDatabase(null, "imagerepository_Data.MDF", "imagerepository_log.LDF"),
+            new MediaDatabase(@"DB\en-US\servicerep_en-US.zip", "servicerep_en-US.MDF", "servicerep_en-US.LDF")
+        };
+
+        // VIDA Diagnostics client files that are not part of the OpenVIDA payload (64 files on the media minus
+        // components.config.xml, which OpenVIDA ships in its own patched form and must never be overwritten).
+        // VidaLauncher.exe resolves these assemblies from its own folder; without them it dies with FileNotFoundException.
+        public static readonly string[] DiagnosticsClientFiles = new string[]
+        {
+            "AppServices.Dro.DLL",
+            "AppServices.EcuDataResolver.DLL",
+            "AppServices.Scripting.DLL",
+            "AppServices.SoftwareOrderProcessing.DLL",
+            "AppServices.VehicleAccess.DLL",
+            "AppServices.WorkshopSession.DLL",
+            "AxInterop.ISOVIEWXLib.DLL",
+            "BizServices.AccessServer.DB.DLL",
+            "BizServices.CarCom.DB.DLL",
+            "BizServices.CarCom.VehicleServices.DLL",
+            "BizServices.DiagnosticSession.DLL",
+            "BizServices.DroResultFileProducer.DLL",
+            "BizServices.InfoElementsRepository.DLL",
+            "BizServices.NavImageRepository.DLL",
+            "BizServices.PartsLists.DLL",
+            "BizServices.Scripting.DLL",
+            "BizServices.ScriptRepository.DLL",
+            "BizServices.SoftwareOrdering.DLL",
+            "BizServices.SoftwareOrderRepository.DLL",
+            "BizServices.SoftwareProductInformation.DLL",
+            "BizServices.VehicleCommProvider.DLL",
+            "BizServices.VehicleImageRepository.DLL",
+            "BizServices.VehicleResolver.DLL",
+            "Core.DLL",
+            "GuiComponents.DLL",
+            "ICSharpCode.SharpZipLib.DLL",
+            "Interop.ISOVIEWXLib.DLL",
+            "Printing.DLL",
+            "ProgressHandler.DLL",
+            "ResourceManager.DLL",
+            "SwdlSupport.DLL",
+            "UI.DLL",
+            "Util.DLL",
+            "ValueObjects.DLL",
+            "VehCom2.DLL",
+            "Workflow.DLL",
+            "X40Reprogrammer2.DLL",
+            @"de-DE\ResourceManager.resources.DLL",
+            @"en-GB\ResourceManager.resources.DLL",
+            @"en-US\ResourceManager.resources.DLL",
+            @"es-ES\ResourceManager.resources.DLL",
+            @"fi-FI\ResourceManager.resources.DLL",
+            @"fr-FR\ResourceManager.resources.DLL",
+            @"it-IT\ResourceManager.resources.DLL",
+            @"ja-JP\ResourceManager.resources.DLL",
+            @"ko-KR\ResourceManager.resources.DLL",
+            @"nl-NL\ResourceManager.resources.DLL",
+            @"pt-PT\ResourceManager.resources.DLL",
+            @"ru-RU\ResourceManager.resources.DLL",
+            @"sv-SE\ResourceManager.resources.DLL",
+            @"th-TH\ResourceManager.resources.DLL",
+            @"tr-TR\ResourceManager.resources.DLL",
+            @"zh-CN\ResourceManager.resources.DLL",
+            @"zh-TW\ResourceManager.resources.DLL",
+            "diagnostic.config.xml",
+            "Diagnostics.jsp",
+            "diagswdl.config.xml",
+            "EndFaultTrace.jsp",
+            "LoadScript.jsp",
+            "progressbar_ani.gif",
+            "progressbar_default.gif",
+            "SoftwareDownload.jsp",
+            @"res\x40db\ecmdb.xml"
+        };
+
+        private readonly string _sourcePath;
+        private readonly Dictionary<string, string> _archiveEntries;
+        private readonly Action<string> _log;
+        private readonly Action<string> _run7z;
+
+        private VidaInstallMedia(string sourcePath, Dictionary<string, string> archiveEntries, Action<string> log, Action<string> run7z)
+        {
+            _sourcePath = sourcePath;
+            _archiveEntries = archiveEntries;
+            _log = log;
+            _run7z = run7z;
+        }
+
+        public string SourcePath { get { return _sourcePath; } }
+
+        public bool IsArchive { get { return _archiveEntries != null; } }
+
+        public static VidaInstallMedia FromFolder(string folder, Action<string> log, Action<string> run7z)
+        {
+            return new VidaInstallMedia(folder, null, log, run7z);
+        }
+
+        public static VidaInstallMedia FromArchive(string archivePath, Dictionary<string, string> entries, Action<string> log, Action<string> run7z)
+        {
+            return new VidaInstallMedia(archivePath, entries, log, run7z);
+        }
+
+        /// <summary>Parses "7z l -slt" output into a case-insensitive map of entry path to the path as stored in the archive.</summary>
+        public static Dictionary<string, string> ParseSltListing(string listing)
+        {
+            Dictionary<string, string> entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(listing)) return entries;
+            foreach (string rawLine in listing.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!rawLine.StartsWith("Path = ", StringComparison.Ordinal)) continue;
+                string path = rawLine.Substring(7).Trim().Replace('/', '\\').TrimStart('\\');
+                if (path.Length > 0 && !entries.ContainsKey(path))
+                    entries.Add(path, path);
+            }
+            return entries;
+        }
+
+        public static bool IsMediaListing(Dictionary<string, string> entries)
+        {
+            if (entries == null) return false;
+            if (entries.ContainsKey(Databases[0].Container) || entries.ContainsKey(DiagnosticsMediaDir)) return true;
+            string prefix = DiagnosticsMediaDir + @"\";
+            foreach (string path in entries.Keys)
+            {
+                if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        public static bool IsMediaFolder(string folder)
+        {
+            try
+            {
+                return File.Exists(Path.Combine(folder, Databases[0].Container)) || Directory.Exists(Path.Combine(folder, DiagnosticsMediaDir));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static bool IsAssembly(string relativePath)
+        {
+            return relativePath.EndsWith(".DLL", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static string DescribeMissing(string title, IList<string> items)
+        {
+            if (items == null || items.Count == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat("{0} ({1} missing):\r\n", title, items.Count);
+            int shown = Math.Min(items.Count, MaxListedPerGroup);
+            for (int i = 0; i < shown; i++)
+                sb.Append("  - ").Append(items[i]).Append("\r\n");
+            if (items.Count > shown)
+                sb.AppendFormat("  ... and {0} more (full list in the setup log)\r\n", items.Count - shown);
+            return sb.ToString();
+        }
+
+        private bool MediaEntryExists(string relativePath)
+        {
+            if (_archiveEntries != null) return _archiveEntries.ContainsKey(relativePath);
+            return File.Exists(Path.Combine(_sourcePath, relativePath));
+        }
+
+        private string ArchiveEntryPath(string relativePath)
+        {
+            string stored;
+            if (_archiveEntries != null && _archiveEntries.TryGetValue(relativePath, out stored)) return stored;
+            return relativePath;
+        }
+
+        /// <summary>
+        /// Pre-flight check: verifies that the media provides all 9 database pairs and all Diagnostics client files
+        /// before the installation target is modified. ZIPs are inspected in temporary storage, not deployed.
+        /// Throws with a grouped list of everything that is missing.
+        /// </summary>
+        public void Verify()
+        {
+            string kind = IsArchive ? "ISO image" : "folder";
+            _log("Detected original VIDA 2014D installation media (" + kind + "): " + _sourcePath);
+
+            List<string> missingDb = new List<string>();
+            List<string> checkedEntries = new List<string>();
+            string stagingDir = Path.Combine(Path.GetTempPath(), "OpenVidaMediaCheck_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (MediaDatabase db in Databases)
+                {
+                    foreach (string entry in db.MediaEntries)
+                    {
+                        if (checkedEntries.Contains(entry)) continue;
+                        checkedEntries.Add(entry);
+                        if (!MediaEntryExists(entry))
+                            missingDb.Add(entry);
+                        else if (db.Container != null)
+                            VerifyDatabasePackage(db.Container, stagingDir, missingDb);
+                    }
+                }
+            }
+            finally
+            {
+                DeleteDirectoryQuietly(stagingDir);
+            }
+
+            List<string> missingDll = new List<string>();
+            List<string> missingOther = new List<string>();
+            int dllCount = 0;
+            foreach (string rel in DiagnosticsClientFiles)
+            {
+                bool isDll = IsAssembly(rel);
+                if (isDll) dllCount++;
+                if (MediaEntryExists(DiagnosticsMediaDir + @"\" + rel)) continue;
+                if (isDll) missingDll.Add(rel);
+                else missingOther.Add(rel);
+            }
+
+            if (missingDb.Count + missingDll.Count + missingOther.Count > 0)
+            {
+                _log("VIDA 2014D media pre-flight check FAILED. Missing or invalid items:");
+                foreach (string m in missingDb) _log("  [database] " + m);
+                foreach (string m in missingDll) _log("  [assembly] " + DiagnosticsMediaDir + @"\" + m);
+                foreach (string m in missingOther) _log("  [client file] " + DiagnosticsMediaDir + @"\" + m);
+
+                throw new Exception(
+                    "Incomplete VIDA 2014D installation media selected:\r\n" + _sourcePath + "\r\n\r\n" +
+                    DescribeMissing("Database files (DB folder)", missingDb) +
+                    DescribeMissing("Diagnostics client assemblies (.DLL)", missingDll) +
+                    DescribeMissing("Other Diagnostics client files", missingOther) +
+                    "\r\nPlease select a complete original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso). No files have been copied to the installation target.");
+            }
+
+            _log(string.Format(
+                "Verified VIDA 2014D media: {0} databases ({1} MDF/LDF files; ZIP contents inspected) and {2} Diagnostics client files ({3} assemblies, {4} other files) are present.",
+                Databases.Length, Databases.Length * 2, DiagnosticsClientFiles.Length, dllCount, DiagnosticsClientFiles.Length - dllCount));
+        }
+
+        private void VerifyDatabasePackage(string container, string stagingDir, List<string> missing)
+        {
+            string zipPath = GetDatabasePackagePath(container, stagingDir);
+            try
+            {
+                using (ZipArchive archive = ZipFile.OpenRead(zipPath))
+                {
+                    HashSet<string> files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        if (!string.IsNullOrEmpty(entry.Name) && entry.Length > 0)
+                            files.Add(entry.FullName.Replace('/', '\\'));
+                    }
+                    foreach (MediaDatabase db in Databases)
+                    {
+                        if (db.Container != container) continue;
+                        foreach (string file in new string[] { db.DataFile, db.LogFile })
+                        {
+                            if (!files.Contains(file))
+                                missing.Add(container + ": " + file + " (missing or empty)");
+                        }
+                    }
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                missing.Add(container + " (unreadable ZIP: " + ex.Message + ")");
+            }
+            finally
+            {
+                // Keep temporary space bounded to one compressed database package.
+                if (IsArchive && File.Exists(zipPath)) File.Delete(zipPath);
+            }
+        }
+
+        /// <summary>
+        /// Extracts the original MDF/LDF pairs into VIDA\db and copies the Diagnostics client next to VidaLauncher.exe.
+        /// Existing files in the target are kept (never overwritten), so OpenVIDA's own components.config.xml stays intact.
+        /// </summary>
+        public void Deploy(string targetDir)
+        {
+            string dbDir = Path.Combine(targetDir, @"VIDA\db");
+            string diagDir = Path.Combine(targetDir, DiagnosticsTargetDir);
+            string stagingDir = Path.Combine(targetDir, StagingDirName);
+            Directory.CreateDirectory(dbDir);
+            Directory.CreateDirectory(diagDir);
+
+            _log("Installing VIDA 2014D databases & Diagnostics client directly from installation media: " + _sourcePath);
+            try
+            {
+                DeleteDirectoryQuietly(stagingDir);
+                DeployDatabases(dbDir, stagingDir);
+                DeployDiagnosticsClient(diagDir, stagingDir);
+            }
+            finally
+            {
+                DeleteDirectoryQuietly(stagingDir);
+            }
+
+            Directory.CreateDirectory(Path.Combine(targetDir, @"VIDA\System\Log\Diagnostics"));
+        }
+
+        private void DeployDatabases(string dbDir, string stagingDir)
+        {
+            List<string> processedContainers = new List<string>();
+            List<string> expectedFiles = new List<string>();
+            int kept = 0;
+
+            foreach (MediaDatabase db in Databases)
+            {
+                string key = db.Container ?? "";
+                if (processedContainers.Contains(key)) continue;
+                processedContainers.Add(key);
+
+                List<string> files = new List<string>();
+                foreach (MediaDatabase d in Databases)
+                {
+                    if ((d.Container ?? "") != key) continue;
+                    if (File.Exists(Path.Combine(dbDir, d.DataFile)))
+                    {
+                        // An MDF already in the target may have been attached / modified; never pair it with a different LDF.
+                        _log("Keeping existing database files for " + d.DataFile + " (not replaced from media).");
+                        kept++;
+                        continue;
+                    }
+                    files.Add(d.DataFile);
+                    files.Add(d.LogFile);
+                }
+                if (files.Count == 0) continue;
+                expectedFiles.AddRange(files);
+
+                if (db.Container == null)
+                    CopyLooseDatabaseFiles(files, dbDir);
+                else
+                    ExtractZippedDatabaseFiles(db.Container, files, dbDir, stagingDir);
+            }
+
+            List<string> missing = new List<string>();
+            foreach (string f in expectedFiles)
+            {
+                string path = Path.Combine(dbDir, f);
+                if (File.Exists(path)) ClearReadOnly(path);
+                else missing.Add(f);
+            }
+            if (missing.Count > 0)
+            {
+                throw new Exception(
+                    "Extraction of VIDA databases from the installation media did not produce all required files in " + dbDir + ":\r\n" +
+                    DescribeMissing("Database files", missing));
+            }
+            _log(string.Format("VIDA database files ready in {0}: {1} extracted from media (original MDF + LDF pairs), {2} existing database(s) kept.",
+                dbDir, expectedFiles.Count, kept));
+        }
+
+        private void CopyLooseDatabaseFiles(List<string> files, string dbDir)
+        {
+            if (IsArchive)
+            {
+                StringBuilder entries = new StringBuilder();
+                foreach (string f in files)
+                    entries.AppendFormat(" \"{0}\"", ArchiveEntryPath(@"DB\" + f));
+                _run7z(string.Format("e -y -aoa \"{0}\"{1} -o\"{2}\"", _sourcePath, entries, dbDir));
+                return;
+            }
+            foreach (string f in files)
+            {
+                _log("Copying " + f + " from installation media...");
+                File.Copy(Path.Combine(_sourcePath, @"DB\" + f), Path.Combine(dbDir, f), true);
+            }
+        }
+
+        private void ExtractZippedDatabaseFiles(string container, List<string> files, string dbDir, string stagingDir)
+        {
+            string zipPath = GetDatabasePackagePath(container, stagingDir);
+
+            StringBuilder names = new StringBuilder();
+            foreach (string f in files)
+                names.AppendFormat(" \"{0}\"", f);
+            _log("Extracting " + string.Join(", ", files.ToArray()) + " from " + container + "...");
+            _run7z(string.Format("e -y -aoa \"{0}\"{1} -o\"{2}\"", zipPath, names, dbDir));
+
+            if (IsArchive)
+            {
+                try { File.Delete(zipPath); } catch { }
+            }
+        }
+
+        private string GetDatabasePackagePath(string container, string stagingDir)
+        {
+            string zipPath = Path.Combine(_sourcePath, container);
+            if (IsArchive)
+            {
+                // Nested archive: stage the zip first (7-Zip cannot open an archive inside an ISO in one pass).
+                Directory.CreateDirectory(stagingDir);
+                _run7z(string.Format("e -y -aoa \"{0}\" \"{1}\" -o\"{2}\"", _sourcePath, ArchiveEntryPath(container), stagingDir));
+                zipPath = Path.Combine(stagingDir, Path.GetFileName(container));
+                if (!File.Exists(zipPath))
+                    throw new Exception("Could not extract " + container + " from the VIDA 2014D installation media.");
+            }
+
+            return zipPath;
+        }
+
+        private void DeployDiagnosticsClient(string diagDir, string stagingDir)
+        {
+            string sourceDiag = Path.Combine(_sourcePath, DiagnosticsMediaDir);
+            if (IsArchive)
+            {
+                Directory.CreateDirectory(stagingDir);
+                _run7z(string.Format("x -y \"{0}\" \"{1}\" -o\"{2}\"", _sourcePath, ArchiveEntryPath(DiagnosticsMediaDir), stagingDir));
+                sourceDiag = Path.Combine(stagingDir, DiagnosticsMediaDir);
+            }
+
+            int copied = 0;
+            int kept = 0;
+            List<string> missing = new List<string>();
+            foreach (string rel in DiagnosticsClientFiles)
+            {
+                string dest = Path.Combine(diagDir, rel);
+                if (File.Exists(dest))
+                {
+                    kept++;
+                    continue;
+                }
+                string src = Path.Combine(sourceDiag, rel);
+                if (!File.Exists(src))
+                {
+                    missing.Add(rel);
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                File.Copy(src, dest, false);
+                ClearReadOnly(dest);
+                copied++;
+            }
+
+            if (missing.Count > 0)
+            {
+                throw new Exception(
+                    "The following VIDA Diagnostics client files could not be copied from the installation media to " + diagDir + ":\r\n" +
+                    DescribeMissing("Diagnostics client files", missing));
+            }
+            _log(string.Format(
+                "VIDA Diagnostics client deployed to {0}: {1} file(s) copied, {2} already present and kept (OpenVIDA components.config.xml left untouched).",
+                diagDir, copied, kept));
+        }
+
+        private static void ClearReadOnly(string path)
+        {
+            try
+            {
+                FileAttributes attrs = File.GetAttributes(path);
+                if ((attrs & FileAttributes.ReadOnly) != 0)
+                    File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+            }
+            catch { }
+        }
+
+        private void DeleteDirectoryQuietly(string dir)
+        {
+            try
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+            catch (Exception ex)
+            {
+                _log("Warning: could not remove temporary folder " + dir + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Checks an already installed VIDA layout (VIDA folder or archive of it) for the 9 database MDFs and the
+        /// Diagnostics client assemblies VidaLauncher.exe needs. Throws when required files are missing; logs warnings otherwise.
+        /// </summary>
+        public static void VerifyInstalledLayout(string sourceDescription, Func<string, bool> exists, Action<string> log)
+        {
+            List<string> missingDb = new List<string>();
+            List<string> missingLdf = new List<string>();
+            foreach (MediaDatabase db in Databases)
+            {
+                if (!exists(@"db\" + db.DataFile)) missingDb.Add(@"db\" + db.DataFile);
+                else if (!exists(@"db\" + db.LogFile)) missingLdf.Add(@"db\" + db.LogFile);
+            }
+
+            List<string> missingDll = new List<string>();
+            List<string> missingOptional = new List<string>();
+            foreach (string rel in DiagnosticsClientFiles)
+            {
+                if (exists(InstalledDiagnosticsDir + @"\" + rel)) continue;
+                bool required = IsAssembly(rel) && rel.IndexOf('\\') < 0;
+                if (required) missingDll.Add(rel);
+                else missingOptional.Add(rel);
+            }
+
+            foreach (string m in missingLdf)
+                log("Warning: " + m + " not found; SQL Server will rebuild the transaction log on attach.");
+            foreach (string m in missingOptional)
+                log("Warning: optional Diagnostics client file not found: " + InstalledDiagnosticsDir + @"\" + m);
+
+            if (missingDb.Count + missingDll.Count > 0)
+            {
+                log("VIDA 2014D source pre-flight check FAILED. Missing required items:");
+                foreach (string m in missingDb) log("  [database] " + m);
+                foreach (string m in missingDll) log("  [assembly] " + InstalledDiagnosticsDir + @"\" + m);
+
+                string consequence = "";
+                if (missingDb.Count > 0)
+                    consequence += "Without the database files SQL Server cannot attach the VIDA databases.\r\n";
+                if (missingDll.Count > 0)
+                    consequence += "Without the Diagnostics client assemblies VidaLauncher.exe stops with FileNotFoundException.\r\n";
+
+                throw new Exception(
+                    "Incomplete VIDA 2014D data source selected:\r\n" + sourceDescription + "\r\n\r\n" +
+                    DescribeMissing(@"Database files (db\*.MDF)", missingDb) +
+                    DescribeMissing(@"Diagnostics client assemblies (" + InstalledDiagnosticsDir + @"\*.DLL)", missingDll) +
+                    "\r\n" + consequence +
+                    "Please select the original VIDA 2014D installation ISO (e.g. Volvo2014Dmulti.iso) instead; the installer extracts everything it needs from it. No files have been copied to the installation target.");
+            }
+
+            log(string.Format("Verified VIDA source provides all {0} database files and the required Diagnostics client assemblies ({1} optional item(s) missing).",
+                Databases.Length, missingLdf.Count + missingOptional.Count));
+        }
+
+        /// <summary>Builds an existence predicate for an archive listing whose VIDA root may sit at any folder depth.</summary>
+        public static Func<string, bool> ArchiveLayoutLookup(Dictionary<string, string> entries)
+        {
+            return delegate(string rel)
+            {
+                if (entries.ContainsKey(rel)) return true;
+                string suffix = @"\" + rel;
+                foreach (string path in entries.Keys)
+                {
+                    if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                return false;
+            };
         }
     }
 }
