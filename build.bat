@@ -78,6 +78,9 @@ echo [2/4] Compiling VidaLauncher.exe from modular src\ files...
     /r:Microsoft.Web.WebView2.Core.dll ^
     /r:BizServices.Scripting.dll ^
     /r:AppServices.Scripting.dll ^
+    /r:AppServices.VehicleAccess.dll ^
+    /r:BizServices.VehicleCommProvider.dll ^
+    /r:VehCom2.dll ^
     "%SRC_DIR%\Program.cs" ^
     "%SRC_DIR%\Core\*.cs" ^
     "%SRC_DIR%\Hardware\*.cs" ^

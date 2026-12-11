@@ -470,12 +470,11 @@ static partial class Program
                 }
                 if (cboPub.Items.Count > 0)
                 {
-                    // Select 2011 or first
                     int selIdx = 0;
                     for (int i = 0; i < cboPub.Items.Count; i++)
                     {
                         EwdPublicationItem pi = cboPub.Items[i] as EwdPublicationItem;
-                        if (pi != null && pi.Name.Contains("2011") && !pi.Name.Contains("Supplement"))
+                        if (pi != null && pi.Name.Contains(ActiveVehicle.ProfileYear.Substring(0, 4)) && !pi.Name.Contains("Supplement"))
                         {
                             selIdx = i;
                             break;
@@ -651,8 +650,7 @@ static partial class Program
             };
 
             _wiringDiagramsPnl = wiringPnl;
-            // Default select V70 (08-)
-            cboModel.SelectedIndex = 0;
+            cboModel.SelectedIndex = Array.FindIndex(models, m => string.Equals(m.DisplayName, ActiveVehicle.Model, StringComparison.OrdinalIgnoreCase));
             _wiringTabConfigured = true;
             Console.WriteLine("[Launcher] Electronic Wiring Diagrams (EWD) tab initialized successfully with native WebView2 PDF viewer!");
         }

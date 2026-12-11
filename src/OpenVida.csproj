@@ -26,6 +26,18 @@
     <Reference Include="System.Windows.Forms.DataVisualization" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="AppServices.VehicleAccess">
+      <HintPath>$(DiagDir)\AppServices.VehicleAccess.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="BizServices.VehicleCommProvider">
+      <HintPath>$(DiagDir)\BizServices.VehicleCommProvider.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="VehCom2">
+      <HintPath>$(DiagDir)\VehCom2.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="UI">
       <HintPath>$(DiagDir)\UI.dll</HintPath>
       <Private>False</Private>
@@ -83,6 +95,8 @@
     <Compile Include="Core\SafeProgressListener.cs" />
     <Compile Include="Core\FallbackHashtable.cs" />
     <Compile Include="Core\ReflectionHelpers.cs" />
+    <Compile Include="Core\VehicleIdentity.cs" />
+    <Compile Include="Hardware\VehicleSelection.cs" />
     <Compile Include="Core\ScriptingContext.cs" />
     <Compile Include="Hardware\CarStatusManager.cs" />
     <Compile Include="Hardware\CommToolManager.cs" />
