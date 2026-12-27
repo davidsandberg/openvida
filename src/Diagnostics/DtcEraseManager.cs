@@ -172,6 +172,10 @@ static partial class Program
                         ? string.Format("⚡ Terminal 30 Voltage: {0:F2} V — [PASS] Battery voltage sufficient for ECU broadcast.", voltage)
                         : string.Format("⚠️ Terminal 30 Voltage: {0:F2} V — [WARNING] Below 11.8 V! Connect maintainer before clearing.", voltage);
                 }
+                else if (!IsMockSimulation && !CommToolManager.IsCurrentToolDice && IsDiceConnected)
+                {
+                    lblVolt.Text = "⚡ Terminal 30 Voltage: Not reported by J2534 adapter — ensure battery >= 12.0 V before clearing.";
+                }
                 else
                 {
                     lblVolt.Text = "⚡ Terminal 30 Voltage: 12.45 V (Simulated / PassThru Standby) — [PASS]";

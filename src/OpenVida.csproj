@@ -86,6 +86,7 @@
     <Compile Include="Core\ScriptingContext.cs" />
     <Compile Include="Hardware\CarStatusManager.cs" />
     <Compile Include="Hardware\CommToolManager.cs" />
+    <Compile Include="Hardware\J2534Probe.cs" />
     <Compile Include="Hardware\ActuationPreflightDialog.cs" />
     <Compile Include="Diagnostics\DiagnosticsLoader.cs" />
     <Compile Include="Diagnostics\VehicleReadoutHandler.cs" />

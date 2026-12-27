@@ -160,13 +160,15 @@ static partial class Program
                 case "dice_status":
                     resp["status"] = "ok";
                     resp["dice_connected"] = IsDiceConnected;
+                    resp["comm_tool"] = TargetCommTool;
+                    resp["comm_tool_type"] = CommToolManager.IsCurrentToolDice ? "DiCE" : "J2534";
                     resp["mock_simulation"] = IsMockSimulation;
                     resp["battery_v"] = Math.Round(_lastKnownVoltVal, 2);
                     resp["battery_mv"] = (int)(_lastKnownVoltVal * 1000);
                     resp["key_position"] = _lastKnownKeyPos.ToString();
                     resp["connection_state"] = _lastKnownState.ToString();
                     resp["profile_id"] = TargetProfile;
-                    resp["hardware_owner"] = "OpenVIDA VidaLauncher (Exclusive DiCE J2534 Handler)";
+                    resp["hardware_owner"] = "OpenVIDA VidaLauncher (Exclusive " + (CommToolManager.IsCurrentToolDice ? "DiCE" : "J2534") + " Handler)";
                     resp["session_active"] = true;
                     break;
 
