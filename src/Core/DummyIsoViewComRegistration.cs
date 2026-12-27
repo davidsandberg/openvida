@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 // Shared by OpenVidaSetup.exe (AnyCPU) and VidaLauncher.exe (x86).
@@ -59,6 +60,17 @@ internal static class DummyIsoViewComRegistration
             }
         }
         return assemblyFullName;
+    }
+
+    // Publishes the class object to COM for this process, which takes precedence over any registry lookup.
+    // The HKCU registration alone loses when the original ITEDO IsoView is installed: its MSI leaves an
+    // "InprocServer32" install descriptor in HKLM that shows through the merged view and still activates
+    // IsoViewX.ocx. Call on the STA thread that creates the forms.
+    public static void RegisterForCurrentProcess(string dllPath)
+    {
+        Type type = Assembly.LoadFrom(Path.GetFullPath(dllPath)).GetType(ClassName, true);
+        new RegistrationServices().RegisterTypeForComClients(
+            type, RegistrationClassContext.InProcessServer, RegistrationConnectionType.MultipleUse);
     }
 
     public static void Unregister()
