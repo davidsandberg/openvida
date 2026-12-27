@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="https://github.com/davidsandberg/openvida/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v0.1.0-blue.svg" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v0.1.2-blue.svg" alt="Latest Release" />
   </a>
-  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.0/OpenVidaSetup.exe">
-    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.0)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
+  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.2/OpenVidaSetup.exe">
+    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.2)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
   </a>
 </p>
 
@@ -541,6 +541,7 @@ openvida/
 - [x] **Post-Mortem Logging & Community Guidelines (`logs/`, `CONTRIBUTING.md`)**: Centralized rolling log system (`logs/openvida.log`), automated crash dump reports (`logs/crash_*.log`), in-app `[📋 Logs]` button, contribution guidelines, and GitHub issue templates encouraging AI coding assistant collaboration and alternative J2534 adapter testing.
 - [x] **All-ECU DTC Clear ("Clear All Faults")**: High-speed broadcast UDS 0x14 fault clearing across all alive ECUs over DiCE J2534, featuring pre-flight battery voltage safeguards, KOEO ignition cycling guidance, post-erase verification readout (`ReadAllForDelivery`), prominent UI action bar, CLI test runner (`--clear-dtc-test`), and MCP AI tool (`clear_dtcs`).
 - [x] **Dynamic J2534 Hardware Discovery & Adapter Selector (v0.1.1)**: Automatic registry scanning for installed J2534 PassThru drivers (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`), top-bar `[🔌 Adapter ▾]` dropdown menu, dynamic runtime session configuration (`CommToolType.DICE` vs `CommToolType.J2534`), and persistent adapter choice in `openvida_settings.json`.
+- [x] **Direct VIDA 2014D ISO Installer & 32-bit IsoView COM Self-Heal (v0.1.2)**: Direct installation from `Volvo2014Dmulti.iso` (with full pre-flight verification of all 9 DB pairs and 63 Diagnostics client files before modifying the target folder) and 32-bit per-user `DummyIsoView` COM registration with DLL manifest identity matching & startup self-heal (eliminating `REGDB_E_CLASSNOTREG` / `FUSION_E_REF_DEF_MISMATCH` errors and missing Vehicle Comm icons).
 - [ ] **Service Reset & Adaptations**: SRI reset, Battery Monitoring Sensor (BMS) reset, transmission adaptation counters.
 
 ---
