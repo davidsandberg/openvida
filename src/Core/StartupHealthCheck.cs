@@ -27,8 +27,56 @@ static partial class Program
         // 3. IsoView ActiveX replacement must be visible to this x86 process
         EnsureIsoViewComRegistration();
 
+        // 4. Network diagrams used by Fault Trace, Network and Vehicle Comm
+        EnsureNavImages();
+
         Console.WriteLine("[HealthCheck] Pre-flight checks passed successfully!");
         return true;
+    }
+
+    // VIDA loads the network diagrams from <Diagnostics>\navimage\*.cgm. Its web server used to serve them out of
+    // the imagerepository database; without it, write the missing files next to the launcher.
+    private static void EnsureNavImages()
+    {
+        try
+        {
+            string dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "navimage");
+            Directory.CreateDirectory(dir);
+            int written = 0;
+            using (SqlConnection conn = new SqlConnection(@"Server=localhost\SQLEXPRESS;Database=imagerepository;Integrated Security=True;Connection Timeout=5"))
+            {
+                conn.Open();
+                var missing = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (SqlCommand cmd = new SqlCommand("SELECT Path FROM DiagSwdlRepository.dbo.Image", conn))
+                using (SqlDataReader reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        string name = Path.GetFileName(reader.GetString(0).Trim());
+                        if (name.Length > 0 && !File.Exists(Path.Combine(dir, name))) missing.Add(name);
+                    }
+                }
+                foreach (string name in missing)
+                {
+                    using (SqlCommand cmd = new SqlCommand("SELECT TOP 1 imageData FROM dbo.LocalizedGraphics WHERE fkGraphic = @id AND path = @path", conn))
+                    {
+                        cmd.Parameters.AddWithValue("@id", name.Split('_')[0]);
+                        cmd.Parameters.AddWithValue("@path", name);
+                        byte[] data = cmd.ExecuteScalar() as byte[];
+                        if (data == null || data.Length == 0) continue;
+                        string temp = Path.Combine(dir, name + ".tmp");
+                        File.WriteAllBytes(temp, data);
+                        File.Move(temp, Path.Combine(dir, name));
+                        written++;
+                    }
+                }
+                Console.WriteLine("[HealthCheck] Network diagrams: " + written + " extracted, " + (missing.Count - written) + " not available.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("[HealthCheck] Warning: could not prepare network diagrams: " + ex.Message);
+        }
     }
 
     private static void EnsureIsoViewComRegistration()
@@ -47,6 +95,12 @@ static partial class Program
             else
             {
                 Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): Registered.");
+            }
+
+            if (File.Exists(dllPath))
+            {
+                DummyIsoViewComRegistration.RegisterForCurrentProcess(dllPath);
+                Console.WriteLine("[HealthCheck] IsoView COM (DummyIsoView): Active for this process.");
             }
         }
         catch (Exception ex)
