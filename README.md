@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="https://github.com/davidsandberg/openvida/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v0.1.2-blue.svg" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v0.1.3-blue.svg" alt="Latest Release" />
   </a>
-  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.2/OpenVidaSetup.exe">
-    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.2)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
+  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.3/OpenVidaSetup.exe">
+    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.3)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
   </a>
 </p>
 
@@ -113,14 +113,20 @@ OpenVIDA runs natively on modern 64-bit Windows 10 and Windows 11 without virtua
 ### Supported Hardware
 - **Volvo DiCE (Diagnostic Communication Equipment)**: Genuine or high-quality clone hardware communicating over native USB (`dice_usb.dll` / J2534 PassThru).
   - *Validation*: **Verified on Physical Vehicle** (tested on Volvo V70 P3 with live CAN telemetry, UDS 0x14 fault clear, and relay actuations).
-- **Alternative SAE J2534 PassThru Devices (v0.1.1+)**:
-  - OpenVIDA automatically scans 32-bit Windows registry entries (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`) on startup and provides a top-bar **`[🔌 Adapter ▾]`** dropdown to switch between interfaces on the fly.
-  - Automatically toggles VIDA's underlying `VehCom2` stack between `CommToolType.DICE` (`1`) and generic `CommToolType.J2534` (`0`) and persists your preference in `openvida_settings.json`.
-  - **Drew Technologies MongoosePro JLR**: Supported in v0.1.1 (*Community Testing*).
+- **Alternative SAE J2534 PassThru Devices (v0.1.1+ / Enhanced in v0.1.3)**:
+  - OpenVIDA automatically scans 32-bit Windows registry entries (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`) on startup — and during setup in `OpenVidaSetup.exe` — and provides a top-bar **`[🔌 Adapter ▾]`** dropdown to switch interfaces and run a built-in **`🔍 Test Selected Adapter...`** diagnostic probe.
+  - Automatically toggles VIDA's underlying `VehCom2` stack between `CommToolType.DICE` (`1`) and generic `CommToolType.J2534` (`0`), handles adapters that do not report `READ_VBATT` battery voltage (`0 V`), and persists your preference in `openvida_settings.json`.
+  - **Drew Technologies MongoosePro JLR**: **Verified on Physical Vehicle** (community-tested on 2015 XC60 3.0T & P3 vehicles for readouts and live actuations).
   - **Tactrix OpenPort 2.0**: Supported (*Community Testing*).
   - **Scanmatik 2 Pro (SM2)**: Supported (*Community Testing*).
   - **VXDIAG VCX Nano**: Supported (*Community Testing*).
-  - *Have another J2534 adapter? Plug it in, pick it from the dropdown, and share your compatibility report!*
+  - *Have another J2534 adapter? Plug it in, pick it from the dropdown, click **`🔍 Test Selected Adapter...`**, and share your compatibility report!*
+
+#### 🔧 J2534 Setup Tips & Troubleshooting (Mongoose, Tactrix, SM2, VCX Nano)
+1. **32-bit (x86) Driver Required:** VIDA 2014D and `VidaLauncher.exe` run as 32-bit x86 processes, so your adapter's **32-bit J2534 PassThru DLL** must be registered under `HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04` (64-bit-only drivers are invisible to VIDA). Clicking **`[🔌 Adapter ▾]` → `🔍 Test Selected Adapter...`** checks DLL existence, 32-bit vs 64-bit PE architecture, protocol flags (`CAN` / `ISO15765` / `ISO9141`), `PassThruOpen`, firmware version, and `READ_VBATT` automatically.
+2. **Windows 11 Driver Signing / Mongoose Notes:** Some older Mongoose JLR J2534 drivers require installing the vendor's legacy 32-bit PassThru package (or a compatible Windows 10/11 driver revision) so `monpj432.dll` loads cleanly on Windows 11.
+3. **DiCE Checkbox in `OpenVidaSetup.exe`:** If you already have a Mongoose or other J2534 driver installed before running `OpenVidaSetup.exe`, the installer detects it automatically, lets you pick it as your **Default Diagnostic Adapter**, and makes installing the Volvo DiCE driver optional.
+4. **Vehicle Year / Platform Scope (Pre-SPA Only):** VIDA 2014D supports **P80, P2, P1, and P3** Volvos up to ~MY 2014/2015 over legacy HS-CAN / MS-CAN. Newer **2016+ SPA/CMA** vehicles (XC90 II, S90/V90, XC60 II, XC40) use DoIP (Diagnostics over Ethernet) and are not supported by VIDA 2014D databases regardless of J2534 cable.
 
 ### Supported Volvo Platforms
 - **P3 Platform**: V70 (08-), XC70 (08-), S80 (07-), XC60 (-17), S60 (11-18), V60 (-18).
@@ -542,6 +548,7 @@ openvida/
 - [x] **All-ECU DTC Clear ("Clear All Faults")**: High-speed broadcast UDS 0x14 fault clearing across all alive ECUs over DiCE J2534, featuring pre-flight battery voltage safeguards, KOEO ignition cycling guidance, post-erase verification readout (`ReadAllForDelivery`), prominent UI action bar, CLI test runner (`--clear-dtc-test`), and MCP AI tool (`clear_dtcs`).
 - [x] **Dynamic J2534 Hardware Discovery & Adapter Selector (v0.1.1)**: Automatic registry scanning for installed J2534 PassThru drivers (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`), top-bar `[🔌 Adapter ▾]` dropdown menu, dynamic runtime session configuration (`CommToolType.DICE` vs `CommToolType.J2534`), and persistent adapter choice in `openvida_settings.json`.
 - [x] **Direct VIDA 2014D ISO Installer & 32-bit IsoView COM Self-Heal (v0.1.2)**: Direct installation from `Volvo2014Dmulti.iso` (with full pre-flight verification of all 9 DB pairs and 63 Diagnostics client files before modifying the target folder) and 32-bit per-user `DummyIsoView` COM registration with DLL manifest identity matching & startup self-heal (eliminating `REGDB_E_CLASSNOTREG` / `FUSION_E_REF_DEF_MISMATCH` errors and missing Vehicle Comm icons).
+- [x] **Enhanced J2534 / Mongoose Usability & Diagnostics (v0.1.3)**: Fixed `0 V` / unsupported `READ_VBATT` connection & DTC-erase handling for non-DiCE J2534 adapters, smart default adapter selection, built-in **`🔍 Test Selected Adapter...`** J2534 DLL/PE/PassThruOpen probe, full `CommToolSetting` & live-switch synchronization, installer J2534 auto-detection with default adapter picker, and J2534 compatibility guide.
 - [ ] **Service Reset & Adaptations**: SRI reset, Battery Monitoring Sensor (BMS) reset, transmission adaptation counters.
 
 ---

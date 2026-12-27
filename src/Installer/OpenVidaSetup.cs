@@ -553,10 +553,20 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
         private TextBox _txtTargetDir;
         private TextBox _txtVidaSource;
         private TextBox _txtEwdSource;
+        private ComboBox _cboDefaultAdapter;
+        private Label _lblAdapterHint;
         private CheckBox _chkInstallDiceDriverAndReg;
         private CheckBox _chkDesktopShortcut;
         private CheckBox _chkStartMenuShortcut;
         private Label _lblSourceValidation;
+
+        private sealed class DetectedAdapterChoice
+        {
+            public string Name;
+            public string DisplayName;
+            public bool IsDice;
+            public override string ToString() { return DisplayName; }
+        }
 
         // Step 3 controls (Installation Progress)
         private ProgressBar _progressBar;
@@ -1205,19 +1215,49 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             GroupBox grpOptions = new GroupBox
             {
                 Text = "Installation && Configuration Options",
-                Location = new Point(4, 240),
-                Size = new Size(696, 128),
+                Location = new Point(4, 238),
+                Size = new Size(696, 130),
                 Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 41, 59)
             };
 
+            Label lblAdapter = new Label
+            {
+                Text = "Default Diagnostic Adapter:",
+                Location = new Point(16, 26),
+                Size = new Size(165, 22),
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(30, 41, 59)
+            };
+
+            _cboDefaultAdapter = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Location = new Point(182, 22),
+                Size = new Size(315, 24),
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular)
+            };
+
+            _lblAdapterHint = new Label
+            {
+                Location = new Point(505, 25),
+                Size = new Size(182, 22),
+                Font = new Font("Segoe UI", 8.25f, FontStyle.Regular),
+                ForeColor = Color.FromArgb(22, 101, 52),
+                UseMnemonic = false
+            };
+
+            bool hasNonDiceJ2534 = PopulateDetectedAdapters();
+
             _chkInstallDiceDriverAndReg = new CheckBox
             {
-                Text = "Install Volvo DiCE 64-bit USB Driver & J2534 Interface (uncheck to use another J2534 device)",
-                Checked = true,
-                Location = new Point(16, 26),
+                Text = hasNonDiceJ2534
+                    ? "Install Volvo DiCE 64-bit USB Driver & J2534 Interface (optional — J2534 adapter already detected)"
+                    : "Install Volvo DiCE 64-bit USB Driver & J2534 Interface (uncheck to use another J2534 device)",
+                Checked = !hasNonDiceJ2534 || IsDiceAlreadyRegistered(),
+                Location = new Point(16, 58),
                 Size = new Size(665, 24),
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 UseMnemonic = false
             };
 
@@ -1225,9 +1265,9 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             {
                 Text = "Create Desktop Shortcut (OpenVIDA Diagnostics)",
                 Checked = true,
-                Location = new Point(16, 56),
-                Size = new Size(650, 24),
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+                Location = new Point(16, 90),
+                Size = new Size(325, 24),
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 UseMnemonic = false
             };
 
@@ -1235,13 +1275,17 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             {
                 Text = "Create Start Menu Program Shortcut",
                 Checked = true,
-                Location = new Point(16, 86),
-                Size = new Size(650, 24),
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
+                Location = new Point(352, 90),
+                Size = new Size(320, 24),
+                Font = new Font("Segoe UI", 8.75f, FontStyle.Regular),
                 UseMnemonic = false
             };
 
-            grpOptions.Controls.AddRange(new Control[] { _chkInstallDiceDriverAndReg, _chkDesktopShortcut, _chkStartMenuShortcut });
+            grpOptions.Controls.AddRange(new Control[]
+            {
+                lblAdapter, _cboDefaultAdapter, _lblAdapterHint,
+                _chkInstallDiceDriverAndReg, _chkDesktopShortcut, _chkStartMenuShortcut
+            });
 
             page.Controls.AddRange(new Control[]
             {
@@ -1552,7 +1596,9 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                 }
 
                 ShowStep(2);
-                StartInstallationAsync(targetDir, vidaSrc, ewdSrc, _chkInstallDiceDriverAndReg.Checked, _chkDesktopShortcut.Checked, _chkStartMenuShortcut.Checked);
+                DetectedAdapterChoice selectedAdapter = _cboDefaultAdapter != null ? _cboDefaultAdapter.SelectedItem as DetectedAdapterChoice : null;
+                string selectedAdapterName = selectedAdapter != null ? selectedAdapter.Name : null;
+                StartInstallationAsync(targetDir, vidaSrc, ewdSrc, _chkInstallDiceDriverAndReg.Checked, _chkDesktopShortcut.Checked, _chkStartMenuShortcut.Checked, selectedAdapterName);
             }
             else if (_currentStep == 2 && _installSucceeded)
             {
@@ -1621,7 +1667,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                 _lblProgressPhase.Text = phase;
         }
 
-        private void StartInstallationAsync(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut)
+        private void StartInstallationAsync(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut, string defaultAdapterName)
         {
             _isInstalling = true;
             _installSucceeded = false;
@@ -1631,7 +1677,7 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             {
                 try
                 {
-                    ExecuteInstallation(targetDir, vidaSrc, ewdSrc, diceDriverAndReg, desktopShortcut, startMenuShortcut);
+                    ExecuteInstallation(targetDir, vidaSrc, ewdSrc, diceDriverAndReg, desktopShortcut, startMenuShortcut, defaultAdapterName);
                     _installSucceeded = true;
                     _isInstalling = false;
 
@@ -1643,12 +1689,14 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                             "• VIDA 2014D Core & 9 SQL Databases: Installed & Attached to SQLEXPRESS\r\n" +
                             "• Electronic Wiring Diagrams (EWD): {2}\r\n" +
                             "• IsoView ActiveX Replacement (DummyIsoView COM): Registered\r\n" +
-                            "• Volvo DiCE 64-bit Driver & J2534 Interface: {3}\r\n\r\n" +
+                            "• Volvo DiCE 64-bit Driver & J2534 Interface: {3}\r\n" +
+                            "• Default Diagnostic Adapter: {4}\r\n\r\n" +
                             "You can start OpenVIDA anytime from your Desktop shortcut or by running VidaLauncher.exe.",
                             targetDir,
                             GetActiveLogPath(),
                             string.IsNullOrEmpty(ewdSrc) ? "Skipped (Wiring Diagrams button will be greyed out)" : "Installed & 54 Publications Indexed",
-                            diceDriverAndReg ? "Installed & Configured" : "Skipped (Using alternative J2534 device)");
+                            diceDriverAndReg ? "Installed & Configured" : "Skipped (Using alternative J2534 device)",
+                            string.IsNullOrEmpty(defaultAdapterName) ? "Auto-detect on launch" : defaultAdapterName);
                         ShowStep(3);
                     }));
                 }
@@ -1687,6 +1735,11 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
         }
 
         private void ExecuteInstallation(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut)
+        {
+            ExecuteInstallation(targetDir, vidaSrc, ewdSrc, diceDriverAndReg, desktopShortcut, startMenuShortcut, null);
+        }
+
+        private void ExecuteInstallation(string targetDir, string vidaSrc, string ewdSrc, bool diceDriverAndReg, bool desktopShortcut, bool startMenuShortcut, string defaultAdapterName)
         {
             targetDir = Path.GetFullPath(targetDir);
             _targetLogFilePath = null;
@@ -1761,6 +1814,11 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
             else
             {
                 AppendLog("Skipped Volvo DiCE USB driver and J2534 registry configuration (user unchecked option).");
+            }
+
+            if (!string.IsNullOrEmpty(defaultAdapterName))
+            {
+                SaveDefaultAdapterSetting(targetDir, defaultAdapterName);
             }
 
             CreateShortcuts(targetDir, desktopShortcut, startMenuShortcut);
@@ -2521,6 +2579,144 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             catch (Exception ex)
             {
                 AppendLog("Warning installing DiCE USB driver: " + ex.Message);
+            }
+        }
+
+        private bool IsDiceAlreadyRegistered()
+        {
+            try
+            {
+                using (RegistryKey base32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+                using (RegistryKey pt = base32.OpenSubKey(@"SOFTWARE\PassThruSupport.04.04"))
+                {
+                    if (pt == null) return false;
+                    foreach (string subName in pt.GetSubKeyNames())
+                    {
+                        using (RegistryKey sub = pt.OpenSubKey(subName))
+                        {
+                            if (sub == null) continue;
+                            string name = sub.GetValue("Name") as string ?? subName;
+                            string dll = sub.GetValue("FunctionLibrary") as string ?? "";
+                            if (name.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                subName.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                dll.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                if (!string.IsNullOrEmpty(dll) && File.Exists(dll))
+                                    return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private bool PopulateDetectedAdapters()
+        {
+            var j2534Choices = new List<DetectedAdapterChoice>();
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool diceFound = false;
+
+            try
+            {
+                using (RegistryKey base32 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32))
+                using (RegistryKey pt = base32.OpenSubKey(@"SOFTWARE\PassThruSupport.04.04"))
+                {
+                    if (pt != null)
+                    {
+                        foreach (string subName in pt.GetSubKeyNames())
+                        {
+                            using (RegistryKey sub = pt.OpenSubKey(subName))
+                            {
+                                if (sub == null) continue;
+                                string name = sub.GetValue("Name") as string;
+                                if (string.IsNullOrEmpty(name)) name = subName;
+                                string vendor = sub.GetValue("Vendor") as string ?? "";
+                                string dll = sub.GetValue("FunctionLibrary") as string ?? "";
+                                object diceComp = sub.GetValue("DiCECompatible");
+                                bool isDice = false;
+                                if (diceComp != null)
+                                {
+                                    try { isDice = Convert.ToInt32(diceComp) == 1; } catch { }
+                                }
+                                if (!isDice && (name.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                subName.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                                dll.IndexOf("dice", StringComparison.OrdinalIgnoreCase) >= 0))
+                                {
+                                    isDice = true;
+                                }
+
+                                if (isDice)
+                                {
+                                    diceFound = true;
+                                }
+                                else if (!seenNames.Contains(name))
+                                {
+                                    seenNames.Add(name);
+                                    bool dllExists = !string.IsNullOrEmpty(dll) && File.Exists(dll);
+                                    string label = string.IsNullOrEmpty(vendor)
+                                        ? name + " [J2534]"
+                                        : name + " (" + vendor.Trim() + ") [J2534]";
+                                    if (!dllExists) label += " [DLL missing]";
+                                    j2534Choices.Add(new DetectedAdapterChoice
+                                    {
+                                        Name = name,
+                                        DisplayName = label,
+                                        IsDice = false
+                                    });
+                                    AppendLog("Detected 32-bit J2534 adapter in registry: " + label + " -> " + dll);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            _cboDefaultAdapter.Items.Clear();
+
+            var diceChoice = new DetectedAdapterChoice
+            {
+                Name = "DiCE-206751",
+                DisplayName = "DiCE-206751 (SETEK) [DiCE]",
+                IsDice = true
+            };
+
+            if (j2534Choices.Count > 0)
+            {
+                foreach (var c in j2534Choices) _cboDefaultAdapter.Items.Add(c);
+                _cboDefaultAdapter.Items.Add(diceChoice);
+                _cboDefaultAdapter.SelectedIndex = diceFound ? _cboDefaultAdapter.Items.Count - 1 : 0;
+                _lblAdapterHint.Text = "✔ " + j2534Choices.Count + " J2534 adapter" + (j2534Choices.Count == 1 ? "" : "s") + " found";
+                _lblAdapterHint.ForeColor = Color.FromArgb(22, 101, 52);
+                return true;
+            }
+            else
+            {
+                _cboDefaultAdapter.Items.Add(diceChoice);
+                _cboDefaultAdapter.SelectedIndex = 0;
+                _lblAdapterHint.Text = diceFound ? "✔ Volvo DiCE detected" : "Switchable anytime in app";
+                _lblAdapterHint.ForeColor = Color.FromArgb(71, 85, 105);
+                return false;
+            }
+        }
+
+        private void SaveDefaultAdapterSetting(string targetDir, string adapterName)
+        {
+            try
+            {
+                string diagDir = Path.Combine(targetDir, @"VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics");
+                Directory.CreateDirectory(diagDir);
+                string settingsPath = Path.Combine(diagDir, "openvida_settings.json");
+                string json = string.Format("{{\r\n  \"selected_comm_tool\": \"{0}\",\r\n  \"last_updated\": \"{1:O}\"\r\n}}",
+                    adapterName.Replace("\\", "\\\\").Replace("\"", "\\\""), DateTime.UtcNow);
+                File.WriteAllText(settingsPath, json, Encoding.UTF8);
+                AppendLog("Saved default diagnostic adapter preference (" + adapterName + ") to: " + settingsPath);
+            }
+            catch (Exception ex)
+            {
+                AppendLog("Warning saving default adapter preference: " + ex.Message);
             }
         }
 
