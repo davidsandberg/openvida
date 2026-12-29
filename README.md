@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="https://github.com/davidsandberg/openvida/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v0.1.4-blue.svg" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v0.1.5-blue.svg" alt="Latest Release" />
   </a>
-  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.4/OpenVidaSetup.exe">
-    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.4)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
+  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.5/OpenVidaSetup.exe">
+    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.5)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
   </a>
 </p>
 
@@ -550,6 +550,7 @@ openvida/
 - [x] **Direct VIDA 2014D ISO Installer & 32-bit IsoView COM Self-Heal (v0.1.2)**: Direct installation from `Volvo2014Dmulti.iso` (with full pre-flight verification of all 9 DB pairs and 63 Diagnostics client files before modifying the target folder) and 32-bit per-user `DummyIsoView` COM registration with DLL manifest identity matching & startup self-heal (eliminating `REGDB_E_CLASSNOTREG` / `FUSION_E_REF_DEF_MISMATCH` errors and missing Vehicle Comm icons).
 - [x] **Enhanced J2534 / Mongoose Usability & Diagnostics (v0.1.3)**: Fixed `0 V` / unsupported `READ_VBATT` connection & DTC-erase handling for non-DiCE J2534 adapters, smart default adapter selection, built-in **`🔍 Test Selected Adapter...`** J2534 DLL/PE/PassThruOpen probe, full `CommToolSetting` & live-switch synchronization, installer J2534 auto-detection with default adapter picker, and J2534 compatibility guide.
 - [x] **Network & Vehicle Comm Diagram Rendering Fixes (v0.1.4)**: In-process `DummyIsoView` COM registration (beating legacy ITEDO IsoView 4 `HKLM` MSI descriptors), automatic startup extraction of all 99 `navimage\*.cgm` diagrams from `imagerepository`, and 32-bit IEEE float CGM coordinate parsing (`VDC TYPE = 1`).
+- [x] **Fault Trace & Extended View High-DPI Layout Fixes (v0.1.5)**: Constrained Fault Trace `Related CSC` panel width with word-wrapping & tooltips, and dynamically measured DPI-scaled `ComputedDtcPropertiesControl` bounds with an `AutoScroll` host in `VIEW INFORMATION` (`DtcExtendedViewDialog`) so status icons and the `Mileage` column are never clipped.
 - [ ] **Service Reset & Adaptations**: SRI reset, Battery Monitoring Sensor (BMS) reset, transmission adaptation counters.
 
 ---
