@@ -784,6 +784,44 @@ static partial class Program
                 btnRa.Cursor = Cursors.Hand;
             }
 
+            // Constrain the "Related CSC" list view so it doesn't stretch across the entire right
+            // half of wide monitors, and enable word-wrap + tooltips for long symptom names.
+            try
+            {
+                FieldInfo lwField = csftForm.GetType().GetField("_lwRelatedCSC", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                FieldInfo colField = csftForm.GetType().GetField("_lwRelatedCSCColumn", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                Control lwRelated = lwField != null ? lwField.GetValue(csftForm) as Control : null;
+                object lwCol = colField != null ? colField.GetValue(csftForm) : null;
+                if (lwRelated != null)
+                {
+                    lwRelated.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    SetFieldOrProp(lwRelated, "ItemWordWrap", true);
+                    SetFieldOrProp(lwRelated, "TooltipActivated", true);
+                    if (lwCol != null) SetFieldOrProp(lwCol, "Wrap", true);
+
+                    Action layoutRelatedCsc = () =>
+                    {
+                        try
+                        {
+                            if (lwRelated.IsDisposed || formCtrl.IsDisposed) return;
+                            int avail = Math.Max(260, formCtrl.ClientSize.Width - lwRelated.Left - 14);
+                            int targetWidth = Math.Min(460, avail);
+                            if (lwRelated.Width != targetWidth) lwRelated.Width = targetWidth;
+                            if (lwCol != null)
+                            {
+                                int colWidth = Math.Max(220, lwRelated.ClientSize.Width - 20);
+                                SetFieldOrProp(lwCol, "Width", colWidth);
+                            }
+                        }
+                        catch {}
+                    };
+
+                    layoutRelatedCsc();
+                    formCtrl.Resize += (sR, eR) => layoutRelatedCsc();
+                }
+            }
+            catch {}
+
             // Hook tab change event to keep highlights in sync
             if (tabCtrl != null)
             {
