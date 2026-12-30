@@ -37,7 +37,7 @@ static partial class Program
 
             dlg.Icon = mainForm != null ? mainForm.Icon : null;
 
-            dlg.Size = new Size(1150, 800);
+            Rectangle workArea = Screen.FromControl(mainForm ?? dlg).WorkingArea;
 
             Font modernFont = new Font("Segoe UI", 9.25f);
 
@@ -57,102 +57,152 @@ static partial class Program
 
             object frmOverview = GetFieldValue(dlg, "_frmOverview");
 
+            // Measure the actual DPI-scaled bounds of ComputedDtcPropertiesControl so high-DPI
+            // displays (125%/150%+) never clip the bottom status row or the rightmost Mileage column.
+            int requiredPropsW = 1016;
+            int requiredPropsH = 150;
+            Panel propsHost = null;
+
             if (computedProps != null)
-
             {
+                try
+                {
+                    Control pnlDtc = GetFieldValue(computedProps, "_pnlDtc") as Control;
+                    Control pnlConclusion = GetFieldValue(computedProps, "_pnlConclusion") as Control;
+                    Control pnlCurrent = GetFieldValue(computedProps, "_pnlCurrent") as Control;
+                    Control pnlPrevious = GetFieldValue(computedProps, "_pnlPrevious") as Control;
+                    Control pnlFirstTime = GetFieldValue(computedProps, "_pnlFirstTime") as Control;
 
-                computedProps.Location = new Point(14, 12);
+                    int headerH = pnlDtc != null ? Math.Max(24, pnlDtc.Height) : 24;
+                    int bodyH = 120;
+                    foreach (Control col in new Control[] { pnlConclusion, pnlCurrent, pnlPrevious, pnlFirstTime })
+                    {
+                        if (col == null) continue;
+                        foreach (Control child in col.Controls)
+                        {
+                            if (child.Bottom > bodyH) bodyH = child.Bottom;
+                        }
+                    }
 
-                computedProps.Size = new Size(dlg.ClientSize.Width - 28, 140);
+                    int firstTimeW = 240;
+                    if (pnlFirstTime != null)
+                    {
+                        foreach (Control child in pnlFirstTime.Controls)
+                        {
+                            if (child.Right > firstTimeW) firstTimeW = child.Right;
+                        }
+                    }
 
-                computedProps.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                    int sumW = (pnlConclusion != null ? pnlConclusion.Width : 368)
+                             + (pnlCurrent != null ? pnlCurrent.Width : 200)
+                             + (pnlPrevious != null ? pnlPrevious.Width : 200)
+                             + firstTimeW + 6;
 
+                    requiredPropsW = Math.Max(computedProps.Width, sumW);
+                    requiredPropsH = Math.Max(computedProps.Height, headerH + bodyH + 6);
+                }
+                catch {}
+
+                // Wrap computedProps in an AutoScroll host so it expands to full height/width
+                // on normal monitors and remains scrollable if the window is resized narrower.
+                propsHost = new Panel();
+                propsHost.AutoScroll = true;
+                propsHost.BorderStyle = BorderStyle.None;
+                propsHost.BackColor = dlg.BackColor;
+
+                Control origParent = computedProps.Parent;
+                if (origParent != null) origParent.Controls.Remove(computedProps);
+                computedProps.Dock = DockStyle.None;
+                computedProps.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                computedProps.Location = Point.Empty;
+                computedProps.Size = new Size(requiredPropsW, requiredPropsH);
+                propsHost.Controls.Add(computedProps);
+                dlg.Controls.Add(propsHost);
+                propsHost.BringToFront();
             }
 
-            if (mainPnl != null)
+            // Keep the designed 1150-wide layout as the target; WindowLayout.PrepareDialog wraps
+            // the dialog in a scrollable viewport when the working area is narrower.
+            int targetW = Math.Max(1150, requiredPropsW + 44);
 
+            // Height is capped to the working area (the viewport handles anything narrower);
+            // width keeps the designed layout and relies on the viewport scrollbar.
+            int targetH = Math.Min(Math.Max(800, requiredPropsH + 560), workArea.Height - 40);
+
+            dlg.Size = new Size(targetW, targetH);
+
+            dlg.StartPosition = FormStartPosition.Manual;
+
+            dlg.Location = new Point(
+                workArea.Left + Math.Max(0, (workArea.Width - dlg.Width) / 2),
+                workArea.Top + Math.Max(0, (workArea.Height - dlg.Height) / 2));
+
+            Action positionLayout = () =>
             {
+                int availW = Math.Max(320, dlg.ClientSize.Width - 28);
+                int topY = 12;
 
-                mainPnl.Location = new Point(14, 160);
+                if (propsHost != null && computedProps != null)
+                {
+                    bool needHScroll = availW < requiredPropsW;
+                    int idealHostH = requiredPropsH + (needHScroll ? SystemInformation.HorizontalScrollBarHeight + 2 : 0);
+                    int maxHostH = Math.Max(140, dlg.ClientSize.Height - 280);
+                    int hostH = Math.Min(idealHostH, maxHostH);
+                    bool needVScroll = hostH < idealHostH;
 
-                mainPnl.Size = new Size(dlg.ClientSize.Width - 28, dlg.ClientSize.Height - 160 - 54);
+                    int contentW = Math.Max(availW - (needVScroll ? SystemInformation.VerticalScrollBarWidth : 0), requiredPropsW);
+                    propsHost.SetBounds(14, topY, availW, hostH);
+                    computedProps.Size = new Size(contentW, requiredPropsH);
+                    topY = propsHost.Bottom + 8;
+                }
 
-                mainPnl.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                if (mainPnl != null)
+                {
+                    int mainH = Math.Max(160, dlg.ClientSize.Height - topY - 54);
+                    mainPnl.SetBounds(14, topY, availW, mainH);
+                    mainPnl.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                }
 
-            }
-
-            Action positionButtons = () =>
-
-            {
-
-                Control container = btnClose != null ? btnClose.Parent : dlg;
-                int btnY = container.ClientSize.Height - 42;
-
-                int right = container.ClientSize.Width - 14;
+                int btnY = dlg.ClientSize.Height - 42;
+                int right = dlg.ClientSize.Width - 14;
 
                 if (btnClose != null)
-
                 {
-
                     btnClose.Font = modernFont;
-
                     btnClose.Height = 30;
-
                     btnClose.Location = new Point(right - btnClose.Width, btnY);
-
                     btnClose.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-
                     right -= (btnClose.Width + 10);
-
                 }
 
                 if (btnUpdate != null)
-
                 {
-
                     btnUpdate.Font = modernFont;
-
                     btnUpdate.Height = 30;
-
                     btnUpdate.Location = new Point(right - btnUpdate.Width, btnY);
-
                     btnUpdate.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-
                     right -= (btnUpdate.Width + 10);
-
                 }
 
                 if (btnFaultTrace != null)
-
                 {
-
                     btnFaultTrace.Font = modernFont;
-
                     btnFaultTrace.Height = 30;
-
                     btnFaultTrace.Location = new Point(right - btnFaultTrace.Width, btnY);
-
                     btnFaultTrace.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-
                     right -= (btnFaultTrace.Width + 10);
-
                 }
 
                 if (picInfo != null)
-
                 {
-
                     picInfo.Location = new Point(right - picInfo.Width, btnY + 7);
-
                     picInfo.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-
                 }
-
             };
 
-            positionButtons();
+            positionLayout();
 
-            dlg.Resize += (s, e) => positionButtons();
+            dlg.Resize += (s, e) => positionLayout();
 
             if (frmOverview != null && currentDtc != null)
 

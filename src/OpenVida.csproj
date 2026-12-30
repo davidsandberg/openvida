@@ -79,12 +79,15 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="Core\StartupHealthCheck.cs" />
+    <Compile Include="Core\WindowLayout.cs" />
+    <Compile Include="Core\DummyIsoViewComRegistration.cs" />
     <Compile Include="Core\SafeProgressListener.cs" />
     <Compile Include="Core\FallbackHashtable.cs" />
     <Compile Include="Core\ReflectionHelpers.cs" />
     <Compile Include="Core\ScriptingContext.cs" />
     <Compile Include="Hardware\CarStatusManager.cs" />
     <Compile Include="Hardware\CommToolManager.cs" />
+    <Compile Include="Hardware\J2534Probe.cs" />
     <Compile Include="Hardware\ActuationPreflightDialog.cs" />
     <Compile Include="Diagnostics\DiagnosticsLoader.cs" />
     <Compile Include="Diagnostics\VehicleReadoutHandler.cs" />

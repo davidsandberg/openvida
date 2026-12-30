@@ -172,6 +172,10 @@ static partial class Program
                         ? string.Format("⚡ Terminal 30 Voltage: {0:F2} V — [PASS] Battery voltage sufficient for ECU broadcast.", voltage)
                         : string.Format("⚠️ Terminal 30 Voltage: {0:F2} V — [WARNING] Below 11.8 V! Connect maintainer before clearing.", voltage);
                 }
+                else if (!IsMockSimulation && !CommToolManager.IsCurrentToolDice && IsDiceConnected)
+                {
+                    lblVolt.Text = "⚡ Terminal 30 Voltage: Not reported by J2534 adapter — ensure battery >= 12.0 V before clearing.";
+                }
                 else
                 {
                     lblVolt.Text = "⚡ Terminal 30 Voltage: 12.45 V (Simulated / PassThru Standby) — [PASS]";
@@ -783,6 +787,44 @@ static partial class Program
                 btnRa.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
                 btnRa.Cursor = Cursors.Hand;
             }
+
+            // Constrain the "Related CSC" list view so it doesn't stretch across the entire right
+            // half of wide monitors, and enable word-wrap + tooltips for long symptom names.
+            try
+            {
+                FieldInfo lwField = csftForm.GetType().GetField("_lwRelatedCSC", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                FieldInfo colField = csftForm.GetType().GetField("_lwRelatedCSCColumn", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                Control lwRelated = lwField != null ? lwField.GetValue(csftForm) as Control : null;
+                object lwCol = colField != null ? colField.GetValue(csftForm) : null;
+                if (lwRelated != null)
+                {
+                    lwRelated.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                    SetFieldOrProp(lwRelated, "ItemWordWrap", true);
+                    SetFieldOrProp(lwRelated, "TooltipActivated", true);
+                    if (lwCol != null) SetFieldOrProp(lwCol, "Wrap", true);
+
+                    Action layoutRelatedCsc = () =>
+                    {
+                        try
+                        {
+                            if (lwRelated.IsDisposed || formCtrl.IsDisposed) return;
+                            int avail = Math.Max(260, formCtrl.ClientSize.Width - lwRelated.Left - 14);
+                            int targetWidth = Math.Min(460, avail);
+                            if (lwRelated.Width != targetWidth) lwRelated.Width = targetWidth;
+                            if (lwCol != null)
+                            {
+                                int colWidth = Math.Max(220, lwRelated.ClientSize.Width - 20);
+                                SetFieldOrProp(lwCol, "Width", colWidth);
+                            }
+                        }
+                        catch {}
+                    };
+
+                    layoutRelatedCsc();
+                    formCtrl.Resize += (sR, eR) => layoutRelatedCsc();
+                }
+            }
+            catch {}
 
             // Hook tab change event to keep highlights in sync
             if (tabCtrl != null)

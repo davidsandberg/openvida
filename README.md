@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="https://github.com/davidsandberg/openvida/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v0.1.0-blue.svg" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v0.1.5-blue.svg" alt="Latest Release" />
   </a>
-  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.0/OpenVidaSetup.exe">
-    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.0)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
+  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.5/OpenVidaSetup.exe">
+    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.5)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
   </a>
 </p>
 
@@ -113,14 +113,20 @@ OpenVIDA runs natively on modern 64-bit Windows 10 and Windows 11 without virtua
 ### Supported Hardware
 - **Volvo DiCE (Diagnostic Communication Equipment)**: Genuine or high-quality clone hardware communicating over native USB (`dice_usb.dll` / J2534 PassThru).
   - *Validation*: **Verified on Physical Vehicle** (tested on Volvo V70 P3 with live CAN telemetry, UDS 0x14 fault clear, and relay actuations).
-- **Alternative SAE J2534 PassThru Devices (v0.1.1+)**:
-  - OpenVIDA automatically scans 32-bit Windows registry entries (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`) on startup and provides a top-bar **`[🔌 Adapter ▾]`** dropdown to switch between interfaces on the fly.
-  - Automatically toggles VIDA's underlying `VehCom2` stack between `CommToolType.DICE` (`1`) and generic `CommToolType.J2534` (`0`) and persists your preference in `openvida_settings.json`.
-  - **Drew Technologies MongoosePro JLR**: Supported in v0.1.1 (*Community Testing*).
+- **Alternative SAE J2534 PassThru Devices (v0.1.1+ / Enhanced in v0.1.3)**:
+  - OpenVIDA automatically scans 32-bit Windows registry entries (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`) on startup — and during setup in `OpenVidaSetup.exe` — and provides a top-bar **`[🔌 Adapter ▾]`** dropdown to switch interfaces and run a built-in **`🔍 Test Selected Adapter...`** diagnostic probe.
+  - Automatically toggles VIDA's underlying `VehCom2` stack between `CommToolType.DICE` (`1`) and generic `CommToolType.J2534` (`0`), handles adapters that do not report `READ_VBATT` battery voltage (`0 V`), and persists your preference in `openvida_settings.json`.
+  - **Drew Technologies MongoosePro JLR**: **Verified on Physical Vehicle** (community-tested on 2015 XC60 3.0T & P3 vehicles for readouts and live actuations).
   - **Tactrix OpenPort 2.0**: Supported (*Community Testing*).
   - **Scanmatik 2 Pro (SM2)**: Supported (*Community Testing*).
   - **VXDIAG VCX Nano**: Supported (*Community Testing*).
-  - *Have another J2534 adapter? Plug it in, pick it from the dropdown, and share your compatibility report!*
+  - *Have another J2534 adapter? Plug it in, pick it from the dropdown, click **`🔍 Test Selected Adapter...`**, and share your compatibility report!*
+
+#### 🔧 J2534 Setup Tips & Troubleshooting (Mongoose, Tactrix, SM2, VCX Nano)
+1. **32-bit (x86) Driver Required:** VIDA 2014D and `VidaLauncher.exe` run as 32-bit x86 processes, so your adapter's **32-bit J2534 PassThru DLL** must be registered under `HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04` (64-bit-only drivers are invisible to VIDA). Clicking **`[🔌 Adapter ▾]` → `🔍 Test Selected Adapter...`** checks DLL existence, 32-bit vs 64-bit PE architecture, protocol flags (`CAN` / `ISO15765` / `ISO9141`), `PassThruOpen`, firmware version, and `READ_VBATT` automatically.
+2. **Windows 11 Driver Signing / Mongoose Notes:** Some older Mongoose JLR J2534 drivers require installing the vendor's legacy 32-bit PassThru package (or a compatible Windows 10/11 driver revision) so `monpj432.dll` loads cleanly on Windows 11.
+3. **DiCE Checkbox in `OpenVidaSetup.exe`:** If you already have a Mongoose or other J2534 driver installed before running `OpenVidaSetup.exe`, the installer detects it automatically, lets you pick it as your **Default Diagnostic Adapter**, and makes installing the Volvo DiCE driver optional.
+4. **Vehicle Year / Platform Scope (Pre-SPA Only):** VIDA 2014D supports **P80, P2, P1, and P3** Volvos up to ~MY 2014/2015 over legacy HS-CAN / MS-CAN. Newer **2016+ SPA/CMA** vehicles (XC90 II, S90/V90, XC60 II, XC40) use DoIP (Diagnostics over Ethernet) and are not supported by VIDA 2014D databases regardless of J2534 cable.
 
 ### Supported Volvo Platforms
 - **P3 Platform**: V70 (08-), XC70 (08-), S80 (07-), XC60 (-17), S60 (11-18), V60 (-18).
@@ -152,10 +158,11 @@ Configure where OpenVIDA should be installed and select your data sources:
 1. **Target Installation Directory**:
    - Defaults to `C:\OpenVIDA` (or any custom path you choose).
 2. **VIDA 2014D Data Source (Required)**:
-   - The installer supports three different input formats out of the box:
-     - **Option A — Portable Data Archive (`.7z`, `.zip`, `.rar`)**: Point to an `OpenVIDA_Data_2014D.7z` archive created by `pack_data.bat` (or any compressed archive of the `VIDA\` directory).
-     - **Option B — VirtualBox Appliance (`Win7-x86-Vida.ova` or `.vmdk`)**: Point directly to the common VIDA 2014D VirtualBox `.ova` or `.vmdk` image. Using its bundled `7z.exe` engine, the installer automatically opens the virtual disk partition and extracts the `VIDA\` directory and all 9 SQL databases without needing VirtualBox installed.
-     - **Option C — Existing `VIDA` Folder**: Point to an already unpacked `VIDA\` folder on your disk or external drive containing `db\`, `jboss\`, and `jdk\`.
+   - The installer supports four different input formats out of the box:
+     - **Option A — Original VIDA 2014D Installation ISO (`Volvo2014Dmulti.iso`)**: Point directly to the original VIDA 2014D DVD image. No VIDA installation is needed: using its bundled `7z.exe` engine, the installer reads the ISO without mounting it, extracts the 9 SQL databases (original `.MDF` + `.LDF` pairs from the zipped `DB\*.zip` packages plus the loose `imagerepository` files) and the 63 original VIDA Diagnostics client files (`Application\Deploy\VidaEar.ear\VidaWeb.war\Diagnostics\*`, the assemblies `VidaLauncher.exe` loads). A mounted or copied ISO folder (containing `DB\` and `Application\`) works the same way. Requires roughly 11 GB of free space on the target drive, plus temporary space for the largest compressed database package during ISO pre-flight.
+     - **Option B — Portable Data Archive (`.7z`, `.zip`, `.rar`)**: Point to an `OpenVIDA_Data_2014D.7z` archive created by `pack_data.bat` (or any compressed archive of the `VIDA\` directory).
+     - **Option C — VirtualBox Appliance (`Win7-x86-Vida.ova` or `.vmdk`)**: Point directly to the common VIDA 2014D VirtualBox `.ova` or `.vmdk` image. Using its bundled `7z.exe` engine, the installer automatically opens the virtual disk partition and extracts the `VIDA\` directory and all 9 SQL databases without needing VirtualBox installed.
+     - **Option D — Existing `VIDA` Folder**: Point to an already unpacked `VIDA\` folder on your disk or external drive containing `db\` and `jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\`.
 3. **Electronic Wiring Diagrams Source (Optional)**:
    - Point to **`Volvo_EWD_2014D.iso`**, the multi-part **`Volvo_EWD_2014D.part1.rar`** archive, or an already extracted **`US_Eng`** folder.
    - During installation, the wizard extracts the `US_Eng` schematics and automatically overlays OpenVIDA's pre-indexed component schematic and placement page tables (`assets/ewd_nav_index.zip`) across all 54 publications.
@@ -169,9 +176,9 @@ Configure where OpenVIDA should be installed and select your data sources:
 
 #### Step 3: Automated Validation, Extraction, SQL Attachment & Logging
 When you click **Install Now ⚡**, the wizard performs a 7-stage automated deployment:
-1. **Core Payload Deployment**: Unpacks the embedded OpenVIDA binaries, tools, and scripts into the target folder.
-2. **Pre-Flight Structural Content Verification**: Before unpacking multi-gigabyte files, the wizard inspects the selected folder or archive headers to verify that required VIDA database files (`BaseData_Data.MDF`, `CarComRT_Data.MDF`) and EWD assets (`US_Eng` / `pdf-links.js`) are actually present. If an unrelated archive or folder was selected, it stops immediately with a clear explanation.
-3. **VIDA Runtime & Database Extraction**: Copies or extracts the VIDA runtime and database files with real-time console output.
+1. **Pre-Flight Structural Content Verification**: Before creating or modifying the target folder, the wizard prepares only `7z.exe` and `7z.dll` in a temporary directory and checks the selected sources. For original installation media, it opens every required database ZIP to verify the actual MDF and LDF entries (including both databases in `VidaLocalDatabases.zip`), checks the loose database pair, and checks all 63 Diagnostics client files. ISO database ZIPs are staged one at a time in temporary storage and removed after inspection; no databases are extracted into the target at this stage. Existing VIDA folders and portable archives require all 9 MDFs and the main Diagnostics assemblies; the existing virtual-disk checks remain unchanged. The optional EWD source is also checked. Missing files or unreadable ZIPs stop installation with a grouped list in the error message and a full list in the temporary setup log. Temporary tools and packages are cleaned up on success or failure.
+2. **Core Payload Deployment**: Only after pre-flight succeeds, unpacks the embedded OpenVIDA binaries, tools, and scripts into the target folder.
+3. **VIDA Runtime & Database Extraction**: Copies or extracts the VIDA database files and the original VIDA Diagnostics client with real-time console output. OpenVIDA's own `components.config.xml` is never overwritten by the VIDA original.
 4. **Native Patch Overlay**: Overlays `VidaLauncher.exe`, `DummyIsoView.dll`, `VidaMcp.exe`, and `components.config.xml` (no legacy 2050 web license patch is needed because `VidaLauncher.exe` connects directly to SQL Server and bypasses the legacy web login).
 5. **EWD Extraction & Component Indexing**: Extracts `US_Eng` (if selected) and unpacks the 54-publication `*_nav.tsv` index.
 6. **Automated SQL Server Express Configuration**:
@@ -179,10 +186,10 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
    - Enables Mixed Mode Authentication (`LoginMode = 2`) and static TCP/IP port `1433`.
    - Attaches all 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`.
    - Creates and maps the `ASUser` and `PPUsers` logins (`db_owner`) across all 9 databases and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix.
-7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in `HKCU\Software\Classes\CLSID` (eliminating IsoView ActiveX errors), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.
+7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in the **32-bit** per-user COM view (`HKCU\Software\Classes\WOW6432Node\CLSID` on 64-bit Windows) so the x86 `VidaLauncher.exe` can create the IsoView control (eliminating IsoView ActiveX / `REGDB_E_CLASSNOTREG` errors; `VidaLauncher.exe` also re-registers it at startup if the entry is missing or stale; the `Assembly` value is read from the DLL manifest), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.
 
 > **Persistent Setup Logging & Error Diagnostics (`OpenVidaSetup.log`)**  
-> Every command, file operation, SQL query, and error trace is written in real time to **`<TargetDir>\OpenVidaSetup.log`** (and mirrored in `%TEMP%\OpenVidaSetup.log`). Both the installation progress screen and completion screen include a **`[📄 Open Setup Log]`** button, and if any error occurs during installation, the wizard presents a clear diagnostic message and offers to open `OpenVidaSetup.log` directly in Notepad.
+> Pre-flight logs are written to **`%TEMP%\OpenVidaSetup.log`** without touching the target. After pre-flight succeeds, the log is copied to **`<TargetDir>\OpenVidaSetup.log`**, and subsequent commands, file operations and error traces are mirrored to both locations. Both the installation progress screen and completion screen include a **`[📄 Open Setup Log]`** button, and if any error occurs during installation, the wizard presents a clear diagnostic message and offers to open the active setup log directly in Notepad.
 
 ---
 
@@ -540,6 +547,10 @@ openvida/
 - [x] **Post-Mortem Logging & Community Guidelines (`logs/`, `CONTRIBUTING.md`)**: Centralized rolling log system (`logs/openvida.log`), automated crash dump reports (`logs/crash_*.log`), in-app `[📋 Logs]` button, contribution guidelines, and GitHub issue templates encouraging AI coding assistant collaboration and alternative J2534 adapter testing.
 - [x] **All-ECU DTC Clear ("Clear All Faults")**: High-speed broadcast UDS 0x14 fault clearing across all alive ECUs over DiCE J2534, featuring pre-flight battery voltage safeguards, KOEO ignition cycling guidance, post-erase verification readout (`ReadAllForDelivery`), prominent UI action bar, CLI test runner (`--clear-dtc-test`), and MCP AI tool (`clear_dtcs`).
 - [x] **Dynamic J2534 Hardware Discovery & Adapter Selector (v0.1.1)**: Automatic registry scanning for installed J2534 PassThru drivers (`HKLM\SOFTWARE\WOW6432Node\PassThruSupport.04.04`), top-bar `[🔌 Adapter ▾]` dropdown menu, dynamic runtime session configuration (`CommToolType.DICE` vs `CommToolType.J2534`), and persistent adapter choice in `openvida_settings.json`.
+- [x] **Direct VIDA 2014D ISO Installer & 32-bit IsoView COM Self-Heal (v0.1.2)**: Direct installation from `Volvo2014Dmulti.iso` (with full pre-flight verification of all 9 DB pairs and 63 Diagnostics client files before modifying the target folder) and 32-bit per-user `DummyIsoView` COM registration with DLL manifest identity matching & startup self-heal (eliminating `REGDB_E_CLASSNOTREG` / `FUSION_E_REF_DEF_MISMATCH` errors and missing Vehicle Comm icons).
+- [x] **Enhanced J2534 / Mongoose Usability & Diagnostics (v0.1.3)**: Fixed `0 V` / unsupported `READ_VBATT` connection & DTC-erase handling for non-DiCE J2534 adapters, smart default adapter selection, built-in **`🔍 Test Selected Adapter...`** J2534 DLL/PE/PassThruOpen probe, full `CommToolSetting` & live-switch synchronization, installer J2534 auto-detection with default adapter picker, and J2534 compatibility guide.
+- [x] **Network & Vehicle Comm Diagram Rendering Fixes (v0.1.4)**: In-process `DummyIsoView` COM registration (beating legacy ITEDO IsoView 4 `HKLM` MSI descriptors), automatic startup extraction of all 99 `navimage\*.cgm` diagrams from `imagerepository`, and 32-bit IEEE float CGM coordinate parsing (`VDC TYPE = 1`).
+- [x] **Fault Trace & Extended View High-DPI Layout Fixes (v0.1.5)**: Constrained Fault Trace `Related CSC` panel width with word-wrapping & tooltips, and dynamically measured DPI-scaled `ComputedDtcPropertiesControl` bounds with an `AutoScroll` host in `VIEW INFORMATION` (`DtcExtendedViewDialog`) so status icons and the `Mileage` column are never clipped.
 - [ ] **Service Reset & Adaptations**: SRI reset, Battery Monitoring Sensor (BMS) reset, transmission adaptation counters.
 
 ---

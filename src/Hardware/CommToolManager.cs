@@ -14,6 +14,7 @@ public class CommToolItem
     public string Vendor { get; set; }
     public string FunctionLibrary { get; set; }
     public bool IsDice { get; set; }
+    public bool DllExists { get; set; }
     public string DisplayName { get; set; }
 
     public override string ToString()
@@ -258,22 +259,44 @@ public static class CommToolManager
                     seenGenericNames.Add(t.Name);
                     if (!string.IsNullOrEmpty(dllKey)) seenDllPaths.Add(dllKey);
 
-                    t.DisplayName = BuildDisplayName(t.Name, t.Vendor, false);
+                    t.DllExists = !string.IsNullOrEmpty(t.FunctionLibrary) && File.Exists(t.FunctionLibrary);
+                    t.DisplayName = BuildDisplayName(t.Name, t.Vendor, false, t.DllExists);
                     finalTools.Add(t);
                 }
             }
         }
 
-        // Always put DiCE as the first option if available, otherwise fallback
-        if (primaryDiceTool == null)
+        // Order tools smartly:
+        // - If DiCE is installed, include it; place it first only if its DLL exists (or no working J2534 exists).
+        // - If DiCE is NOT registered at all and at least one J2534 adapter (e.g. Mongoose) IS installed,
+        //   do NOT inject a fake DiCE ahead of the user's real adapter!
+        // - If zero adapters are registered anywhere, keep the fallback DiCE entry.
+        if (primaryDiceTool != null)
+        {
+            primaryDiceTool.DllExists = !string.IsNullOrEmpty(primaryDiceTool.FunctionLibrary) && File.Exists(primaryDiceTool.FunctionLibrary);
+            primaryDiceTool.DisplayName = BuildDisplayName(primaryDiceTool.Name, primaryDiceTool.Vendor, true, primaryDiceTool.DllExists);
+            if (primaryDiceTool.DllExists || finalTools.Count == 0)
+            {
+                finalTools.Insert(0, primaryDiceTool);
+            }
+            else
+            {
+                finalTools.Add(primaryDiceTool);
+            }
+        }
+        else if (finalTools.Count == 0)
         {
             primaryDiceTool = CreateFallbackDiceTool();
+            finalTools.Add(primaryDiceTool);
         }
-        else
+
+        // Move adapters whose 32-bit DLL actually exists on disk ahead of stale/missing-DLL entries
+        finalTools.Sort(delegate(CommToolItem a, CommToolItem b)
         {
-            primaryDiceTool.DisplayName = BuildDisplayName(primaryDiceTool.Name, primaryDiceTool.Vendor, true);
-        }
-        finalTools.Insert(0, primaryDiceTool);
+            if (a.DllExists != b.DllExists) return a.DllExists ? -1 : 1;
+            if (a.IsDice != b.IsDice) return a.IsDice ? -1 : 1;
+            return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
 
         _availableTools = finalTools;
 
@@ -316,26 +339,30 @@ public static class CommToolManager
         }
     }
 
-    private static string BuildDisplayName(string name, string vendor, bool isDice)
+    private static string BuildDisplayName(string name, string vendor, bool isDice, bool dllExists)
     {
         string v = !string.IsNullOrEmpty(vendor) ? vendor.Trim() : "";
+        string suffix = dllExists ? "" : " [DLL missing]";
         if (!string.IsNullOrEmpty(v))
         {
-            return string.Format("{0} ({1}) [{2}]", name, v, isDice ? "DiCE" : "J2534");
+            return string.Format("{0} ({1}) [{2}]{3}", name, v, isDice ? "DiCE" : "J2534", suffix);
         }
-        return string.Format("{0} [{1}]", name, isDice ? "DiCE" : "J2534");
+        return string.Format("{0} [{1}]{2}", name, isDice ? "DiCE" : "J2534", suffix);
     }
 
     private static CommToolItem CreateFallbackDiceTool()
     {
+        string defaultDll = @"C:\Program Files (x86)\DiCE\Tools\TSDiCE32.dll";
+        bool exists = File.Exists(defaultDll);
         return new CommToolItem
         {
             Name = "DiCE-206751",
             KeyName = "SETEK - DiCE",
             Vendor = "SETEK",
-            FunctionLibrary = @"C:\Program Files (x86)\DiCE\Tools\TSDiCE32.dll",
+            FunctionLibrary = defaultDll,
             IsDice = true,
-            DisplayName = "DiCE-206751 (SETEK) [DiCE]"
+            DllExists = exists,
+            DisplayName = BuildDisplayName("DiCE-206751", "SETEK", true, exists)
         };
     }
 

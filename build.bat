@@ -160,6 +160,7 @@ if exist "%~dp0OpenVidaPayload.zip" del /f /q "%~dp0OpenVidaPayload.zip" >nul 2>
     /r:System.IO.Compression.dll ^
     /r:System.IO.Compression.FileSystem.dll ^
     "%SRC_DIR%\Installer\OpenVidaSetup.cs" ^
+    "%SRC_DIR%\Core\DummyIsoViewComRegistration.cs" ^
     "%SRC_DIR%\Core\VersionInfo.cs"
 if errorlevel 1 (
     echo [ERROR] OpenVidaSetup.exe compilation failed!

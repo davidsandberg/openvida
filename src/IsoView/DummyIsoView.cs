@@ -330,6 +330,16 @@ namespace IsoViewStub
 
         }
 
+        // CGM coordinates (VDC) are 16-bit integers or, when VDC TYPE is real, 32-bit big-endian IEEE floats.
+        private static PointF ReadCgmPoint(byte[] d, int off, bool realVdc)
+        {
+            if (!realVdc)
+                return new PointF((short)((d[off] << 8) | d[off + 1]), (short)((d[off + 2] << 8) | d[off + 3]));
+            return new PointF(
+                BitConverter.ToSingle(new byte[] { d[off + 3], d[off + 2], d[off + 1], d[off] }, 0),
+                BitConverter.ToSingle(new byte[] { d[off + 7], d[off + 6], d[off + 5], d[off + 4] }, 0));
+        }
+
         private void ParseCgmData(byte[] data)
 
         {
@@ -339,6 +349,8 @@ namespace IsoViewStub
             {
 
                 int pos = 0;
+                bool realVdc = false;
+                int pointSize = 4;
 
                 List<PointF[]> lines = new List<PointF[]>();
 
@@ -390,11 +402,17 @@ namespace IsoViewStub
 
                     elements.Add(new Tuple<int, int, byte[]>(ec, ei, pd));
 
+                    if (ec == 1 && ei == 3 && len >= 2) // VDC TYPE
+                    {
+                        realVdc = pd[1] == 1;
+                        pointSize = realVdc ? 8 : 4;
+                    }
+
                     if (ec == 4 && (ei == 1 || ei == 2))
 
                     {
 
-                        int count = len / 4;
+                        int count = len / pointSize;
 
                         if (count >= 2)
 
@@ -406,11 +424,8 @@ namespace IsoViewStub
 
                             {
 
-                                short x = (short)((pd[k * 4] << 8) | pd[k * 4 + 1]);
-
-                                short y = (short)((pd[k * 4 + 2] << 8) | pd[k * 4 + 3]);
-
-                                pts[k] = new PointF(x, y);
+                                pts[k] = ReadCgmPoint(pd, k * pointSize, realVdc);
+                                float x = pts[k].X, y = pts[k].Y;
 
                                 if (x < minX) minX = x;
 
@@ -478,11 +493,11 @@ namespace IsoViewStub
 
                                 byte[] cpd = cel.Item3;
 
-                                if (cpd.Length >= 11)
+                                if (cpd.Length > 2 * pointSize + 2)
 
                                 {
 
-                                    int toff = 10;
+                                    int toff = 2 * pointSize + 2; // box size, position, final flag
 
                                     text = ReadCgmString(cpd, ref toff);
 
@@ -496,11 +511,11 @@ namespace IsoViewStub
 
                                 byte[] cpd = cel.Item3;
 
-                                if (cpd.Length >= 5)
+                                if (cpd.Length > pointSize + 2)
 
                                 {
 
-                                    int toff = 4;
+                                    int toff = pointSize + 2; // position, final flag
 
                                     text = ReadCgmString(cpd, ref toff);
 
@@ -514,15 +529,11 @@ namespace IsoViewStub
 
                                 byte[] cpd = cel.Item3;
 
-                                for (int k = 2; k < cpd.Length - 3; k += 4)
+                                for (int k = 2; k + pointSize <= cpd.Length; k += pointSize)
 
                                 {
 
-                                    short x = (short)((cpd[k] << 8) | cpd[k + 1]);
-
-                                    short y = (short)((cpd[k + 2] << 8) | cpd[k + 3]);
-
-                                    boxPts.Add(new PointF(x, y));
+                                    boxPts.Add(ReadCgmPoint(cpd, k, realVdc));
 
                                 }
 
@@ -534,15 +545,11 @@ namespace IsoViewStub
 
                                 byte[] cpd = cel.Item3;
 
-                                for (int k = 0; k < cpd.Length - 3; k += 4)
+                                for (int k = 0; k + pointSize <= cpd.Length; k += pointSize)
 
                                 {
 
-                                    short x = (short)((cpd[k] << 8) | cpd[k + 1]);
-
-                                    short y = (short)((cpd[k + 2] << 8) | cpd[k + 3]);
-
-                                    boxPts.Add(new PointF(x, y));
+                                    boxPts.Add(ReadCgmPoint(cpd, k, realVdc));
 
                                 }
 

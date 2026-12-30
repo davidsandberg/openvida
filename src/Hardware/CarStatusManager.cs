@@ -40,7 +40,11 @@ static partial class Program
     {
         get
         {
-            return !IsMockSimulation && _lastKnownState == Vcc.Vida.DiagSwdl.Workflow.CarStatus.ConnectionState.Connected && _lastKnownVoltVal > 5.0;
+            if (IsMockSimulation) return false;
+            if (_lastKnownState != Vcc.Vida.DiagSwdl.Workflow.CarStatus.ConnectionState.Connected) return false;
+            // DiCE always reports Terminal 30 battery voltage (> 5V) when connected to a vehicle.
+            // Generic J2534 PassThru adapters (e.g. Mongoose, Tactrix) may not implement READ_VBATT and report 0V.
+            return !CommToolManager.IsCurrentToolDice || _lastKnownVoltVal > 5.0;
         }
     }
 
@@ -246,7 +250,9 @@ static partial class Program
                 }
             }
 
-            bool isConn = (state == Vcc.Vida.DiagSwdl.Workflow.CarStatus.ConnectionState.Connected && (voltVal > 5.0 || _lastKnownVoltVal > 5.0));
+            bool isDice = CommToolManager.IsCurrentToolDice;
+            bool hasValidVolt = (voltVal > 5.0 || _lastKnownVoltVal > 5.0);
+            bool isConn = (state == Vcc.Vida.DiagSwdl.Workflow.CarStatus.ConnectionState.Connected) && (!isDice || hasValidVolt);
 
             if (isConn)
             {
@@ -257,24 +263,33 @@ static partial class Program
                 StopReconnectProbeTimer();
                 Logger.ResetCommErrorSuppression();
 
-                string voltStr = _lastKnownVoltVal.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " V";
                 string diceText;
                 Color fg;
 
-                if (_lastKnownVoltVal >= 12.0)
+                if (_lastKnownVoltVal <= 5.0 && !isDice)
                 {
-                    diceText = string.Format("🟢 {0}  |  ⚡ {1}", TargetCommTool, voltStr);
-                    fg = Color.FromArgb(22, 101, 52); // Normal healthy voltage
-                }
-                else if (_lastKnownVoltVal >= 11.5)
-                {
-                    diceText = string.Format("⚠️ {0}  |  ⚡ {1}", TargetCommTool, voltStr);
-                    fg = Color.FromArgb(180, 83, 9); // Low warning
+                    // Connected via generic J2534 adapter that does not report READ_VBATT
+                    diceText = string.Format("🟢 {0}  |  ⚡ V-Batt N/A", TargetCommTool);
+                    fg = Color.FromArgb(22, 101, 52);
                 }
                 else
                 {
-                    diceText = string.Format("🛑 {0}  |  ⚡ {1} (Low!)", TargetCommTool, voltStr);
-                    fg = Color.FromArgb(185, 28, 28); // Critical low voltage
+                    string voltStr = _lastKnownVoltVal.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " V";
+                    if (_lastKnownVoltVal >= 12.0)
+                    {
+                        diceText = string.Format("🟢 {0}  |  ⚡ {1}", TargetCommTool, voltStr);
+                        fg = Color.FromArgb(22, 101, 52); // Normal healthy voltage
+                    }
+                    else if (_lastKnownVoltVal >= 11.5)
+                    {
+                        diceText = string.Format("⚠️ {0}  |  ⚡ {1}", TargetCommTool, voltStr);
+                        fg = Color.FromArgb(180, 83, 9); // Low warning
+                    }
+                    else
+                    {
+                        diceText = string.Format("🛑 {0}  |  ⚡ {1} (Low!)", TargetCommTool, voltStr);
+                        fg = Color.FromArgb(185, 28, 28); // Critical low voltage
+                    }
                 }
 
                 UpdateTopBarStatus(diceText, fg, true);
@@ -341,7 +356,7 @@ static partial class Program
         StopActiveParameterReading();
         _lastKnownVoltVal = 0.0;
         OnGlobalCarStatusUpdated(Vcc.Vida.DiagSwdl.Workflow.CarStatus.ConnectionState.Disconnected, "0.0", Vcc.Vida.DiagSwdl.ValueObjects.Common.KeyPosition.Pos0);
-        Logger.Info("CarStatus", "DiCE disconnected by user.");
+        Logger.Info("CarStatus", TargetCommTool + " disconnected by user.");
     }
 
     static void InitializeCarStatus(object vehInfoInstance, object vehProfile)
