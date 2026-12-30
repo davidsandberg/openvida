@@ -139,14 +139,26 @@ static partial class Program
 
             Action positionLayout = () =>
             {
-                int availW = Math.Max(320, dlg.ClientSize.Width - 28);
+                // The positioned controls live in one shared container. Before
+                // WindowLayout.PrepareDialog runs that is the dialog itself; after it reparents
+                // them into the scrollable viewport, it is the viewport's content panel. Laying
+                // out against whichever container they currently sit in keeps the layout consistent
+                // with the viewport's scrollbars instead of the outer dialog client area.
+                Control container = null;
+                if (propsHost != null) container = propsHost.Parent;
+                else if (mainPnl != null) container = mainPnl.Parent;
+                else if (btnClose != null) container = btnClose.Parent;
+                if (container == null) container = dlg;
+                Size client = container.ClientSize;
+
+                int availW = Math.Max(320, client.Width - 28);
                 int topY = 12;
 
                 if (propsHost != null && computedProps != null)
                 {
                     bool needHScroll = availW < requiredPropsW;
                     int idealHostH = requiredPropsH + (needHScroll ? SystemInformation.HorizontalScrollBarHeight + 2 : 0);
-                    int maxHostH = Math.Max(140, dlg.ClientSize.Height - 280);
+                    int maxHostH = Math.Max(140, client.Height - 280);
                     int hostH = Math.Min(idealHostH, maxHostH);
                     bool needVScroll = hostH < idealHostH;
 
@@ -158,13 +170,13 @@ static partial class Program
 
                 if (mainPnl != null)
                 {
-                    int mainH = Math.Max(160, dlg.ClientSize.Height - topY - 54);
+                    int mainH = Math.Max(160, client.Height - topY - 54);
                     mainPnl.SetBounds(14, topY, availW, mainH);
                     mainPnl.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
                 }
 
-                int btnY = dlg.ClientSize.Height - 42;
-                int right = dlg.ClientSize.Width - 14;
+                int btnY = client.Height - 42;
+                int right = client.Width - 14;
 
                 if (btnClose != null)
                 {
