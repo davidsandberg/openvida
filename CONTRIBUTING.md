@@ -107,6 +107,9 @@ build.bat
 
 # 2. Run automated test sequence
 VIDA\jboss\standalone\deployments\VidaEar.ear\VidaWeb.war\Diagnostics\VidaLauncher.exe /test
+
+# 3. Run MCP VIN decoder tests (no VIDA DLLs, database or vehicle required)
+mcp\vida-mcp\tests\run_vin_decoder_tests.bat
 ```
 
 ---
