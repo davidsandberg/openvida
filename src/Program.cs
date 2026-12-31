@@ -154,10 +154,10 @@ static partial class Program
             if (mgr != null)
             {
                 ConfigureAllCommTools(mgr, visited, CurrentCommToolEnumValue);
+                BindDiagnosticVehicle(mgr);
             }
             if (_cachedVehicleProfile != null)
             {
-                PopulateAllSessions(_cachedVehicleProfile);
                 RegisterScriptingContext(_cachedVehicleProfile, mgr, null);
             }
         }
