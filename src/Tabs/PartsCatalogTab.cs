@@ -271,7 +271,8 @@ static partial class Program
                 cboModel.Items.Add(models[i].Item2);
                 if (models[i].Item1 == ActiveVehicle.ModelCid) defIdx = i;
             }
-            if (cboModel.Items.Count > 0) cboModel.SelectedIndex = defIdx;
+            // Fall back to the first entry when the resolved model isn't in the catalog list.
+            if (cboModel.Items.Count > 0) cboModel.SelectedIndex = defIdx < 0 ? 0 : defIdx;
 
             string currentFg = "";
             Bitmap currentRawDiagram = null;
