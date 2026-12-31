@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.Reflection;
@@ -45,15 +47,80 @@ static partial class Program
         };
     }
 
-    static bool SelectStartupVehicle()
+    // Startup never blocks on vehicle identification: with /vin the profile is resolved
+    // directly, otherwise OpenVIDA opens in browse mode with a generic VIDA profile so
+    // documents and wiring diagrams stay available without a connected car.
+    static void InitStartupVehicle(string[] args)
     {
-        const int defaultMarket = 1002;
         if (IsMockSimulation)
         {
             // A synthetic fixture is only used when simulation was explicitly requested.
-            ActiveVehicle = VehicleIdentity.Resolve("YV1BW5250B9168000", defaultMarket);
-            return true;
+            ActiveVehicle = VehicleIdentity.Resolve(VehicleIdentity.GenericVin, VehicleIdentity.GenericMarket);
+            return;
         }
+
+        string vin = null;
+        int market = VehicleIdentity.GenericMarket;
+        foreach (var arg in args ?? new string[0])
+        {
+            if (arg.StartsWith("/vin:", StringComparison.OrdinalIgnoreCase)) vin = arg.Substring(5);
+            else if (arg.StartsWith("/market:", StringComparison.OrdinalIgnoreCase))
+            {
+                int parsed;
+                if (int.TryParse(arg.Substring(8), out parsed)) market = parsed;
+            }
+        }
+
+        if (vin != null)
+        {
+            try
+            {
+                ActiveVehicle = VehicleIdentity.Resolve(vin, market);
+                return;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Could not resolve VIN " + vin.ToUpperInvariant() + ": " + ex.GetBaseException().Message +
+                    "\r\n\r\nOpenVIDA will open with a generic profile for browsing documents and wiring diagrams.",
+                    "Vehicle profile", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        ActiveVehicle = VehicleIdentity.Generic();
+    }
+
+    // Runs the identification dialog on demand (from the adapter menu) and restarts
+    // OpenVIDA with the identified VIN so the whole profile stack reloads cleanly.
+    static void IdentifyVehicleAndReload(Form owner)
+    {
+        var vehicle = IdentifyVehicleDialog(owner);
+        if (vehicle == null) return;
+        if (MessageBox.Show(owner, "Load the identified vehicle profile?\r\n\r\n" + vehicle.Summary +
+            "\r\n\r\nOpenVIDA will restart to load it.", "Vehicle identified",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+
+        var restartArgs = new List<string>();
+        if (IsMockSimulation) restartArgs.Add("/mock");
+        restartArgs.Add("/vin:" + vehicle.Vin);
+        restartArgs.Add("/market:" + vehicle.PartnerGroup.ToString(CultureInfo.InvariantCulture));
+        try
+        {
+            Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", restartArgs)) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("Could not restart OpenVIDA: " + ex.Message, "Restart", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
+        ActiveVehicle = vehicle;
+        if (vehicle.Warning != null) Logger.Warn("Vehicle", vehicle.Warning + " " + vehicle.Summary);
+        Application.Exit();
+    }
+
+    static VehicleIdentity IdentifyVehicleDialog(Form owner)
+    {
+        const int defaultMarket = 1002;
+        VehicleIdentity result = null;
 
         using (var form = new Form { Text = "OpenVIDA - Identify vehicle", ClientSize = new Size(460, 220),
             FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen,
@@ -107,13 +174,13 @@ static partial class Program
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                     if (adapter.SelectedItem != CommToolManager.CurrentTool)
                         CommToolManager.SelectTool((CommToolItem)adapter.SelectedItem);
-                    ActiveVehicle = vehicle;
-                    if (vehicle.Warning != null) Logger.Warn("Vehicle", vehicle.Warning + " " + vehicle.Summary);
+                    result = vehicle;
                     form.DialogResult = DialogResult.OK;
                 }
                 catch (Exception ex) { status.Text = ex.GetBaseException().Message; }
             };
-            return form.ShowDialog() == DialogResult.OK;
+            if (form.ShowDialog(owner) != DialogResult.OK) return null;
         }
+        return result;
     }
 }

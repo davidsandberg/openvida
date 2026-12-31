@@ -24,6 +24,17 @@ internal sealed class VehicleIdentity
 
     internal const string Database = @"Server=localhost\SQLEXPRESS;Database=BaseData;Integrated Security=True";
 
+    // Known-good Volvo VIN used as a generic browse-mode profile when no vehicle is identified.
+    internal const string GenericVin = "YV1BW5250B9168000";
+    internal const int GenericMarket = 1002;
+
+    internal static VehicleIdentity Generic()
+    {
+        var vehicle = Resolve(GenericVin, GenericMarket);
+        vehicle.Warning = "No vehicle identified - generic profile for browsing documents and wiring diagrams.";
+        return vehicle;
+    }
+
     internal VehicleVO CreateVehicle()
     {
         var id = new ComplexVehicleId(Vin.Substring(11), new VehicleModelVO(ModelCid, Model), new ModelYearVO(ProfileYear));

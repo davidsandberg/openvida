@@ -382,7 +382,7 @@ static partial class Program
 
         };
 
-        if (!SelectStartupVehicle()) return;
+        InitStartupVehicle(args);
 
         Form mainForm = new Form();
 
@@ -556,6 +556,13 @@ static partial class Program
             }
 
             menu.Items.Add(new ToolStripSeparator());
+
+            var identifyItem = new ToolStripMenuItem("🚗 Identify vehicle...");
+            identifyItem.Click += (ts, te) =>
+            {
+                IdentifyVehicleAndReload(mainForm);
+            };
+            menu.Items.Add(identifyItem);
 
             var testAdapterItem = new ToolStripMenuItem("🔍 Test Selected Adapter...");
             testAdapterItem.Click += (ts, te) =>
