@@ -27,7 +27,10 @@ static partial class Program
         // DiagnosticManager owns the native script engine. IdentifyVehicle runs VIDA's
         // ReadVin script with VehicleProfile.Empty, not the last diagnostic profile.
         var type = typeof(DiagnosticMainForm).Assembly.GetType("Vcc.Vida.DiagSwdl.UI.Diagnostics.DiagnosticManager", true);
-        Vcc.Vida.DiagSwdl.Core.SessionManager.Instance.CultureName = TargetCulture;
+        var sessions = Vcc.Vida.DiagSwdl.Core.SessionManager.Instance;
+        sessions.CultureName = TargetCulture;
+        // Script lookup reads the current session, which has no language until LoadControl() runs.
+        SetFieldOrProp(sessions.Current, "cultureName", TargetCulture);
         object manager = type.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public).GetValue(null, null);
         var access = (IVehicleAccess)GetFieldValue(manager, "_vehicleAccess");
         var provider = (IVehicleConnectionProvider)GetFieldValue(manager, "_vehicleConnectionProvider");
@@ -39,6 +42,9 @@ static partial class Program
         return () => {
             try
             {
+                // Re-assert the session language: the read may run on a worker thread
+                // after the session was recreated (edvin-ketabati's finding).
+                SetFieldOrProp(Vcc.Vida.DiagSwdl.Core.SessionManager.Instance.Current, "cultureName", TargetCulture);
                 var identity = access.IdentifyVehicle();
                 if (identity == null || !identity.IsIdentityVin || string.IsNullOrEmpty(identity.Identity))
                     throw new InvalidOperationException("No VIN returned. Check the adapter and ignition, or enter the VIN.");
@@ -225,7 +231,8 @@ static partial class Program
             form.Controls.AddRange(new Control[] { new Label { Left = 14, Top = 15, Text = "Adapter:", AutoSize = true },
                 new Label { Left = 14, Top = 51, Text = "Market:", AutoSize = true },
                 new Label { Left = 14, Top = 87, Text = "VIN:", AutoSize = true }, adapter, market, vin, read, status, open, cancel });
-            market.SelectedValue = defaultMarket;
+            // The binding is not live until the form loads; setting it earlier is silently ignored.
+            form.Load += (s, e) => market.SelectedValue = defaultMarket;
             form.AcceptButton = open;
             form.CancelButton = cancel;
             adapter.SelectedIndexChanged += (s, e) => vin.Clear();
