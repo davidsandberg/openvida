@@ -117,6 +117,7 @@ pushd "%~dp0mcp\vida-mcp"
     /r:System.IO.Compression.FileSystem.dll ^
     /r:System.Web.dll ^
     VidaMcp.cs ^
+    VinDecoder.cs ^
     "%SRC_DIR%\Core\VersionInfo.cs"
 if not errorlevel 1 (
     move /y VidaMcp_new.exe VidaMcp.exe >nul 2>&1
@@ -163,6 +164,7 @@ if exist "%~dp0OpenVidaPayload.zip" del /f /q "%~dp0OpenVidaPayload.zip" >nul 2>
     /r:System.IO.Compression.dll ^
     /r:System.IO.Compression.FileSystem.dll ^
     "%SRC_DIR%\Installer\OpenVidaSetup.cs" ^
+    "%SRC_DIR%\Core\DummyIsoViewComRegistration.cs" ^
     "%SRC_DIR%\Core\VersionInfo.cs"
 if errorlevel 1 (
     echo [ERROR] OpenVidaSetup.exe compilation failed!

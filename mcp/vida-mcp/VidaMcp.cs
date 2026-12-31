@@ -278,7 +278,7 @@ class VidaMcpServer
         list.Add(new Dictionary<string, object>
         {
             { "name", "decode_vin" },
-            { "description", "Decodes a Volvo 17-character Vehicle Identification Number (VIN) to extract vehicle model, model year, engine type, transmission, and body style." },
+            { "description", "Decodes a Volvo 17-character Vehicle Identification Number (VIN) to extract manufacturer/origin, model series, model year, assembly plant, and production serial number. Reports ambiguous or unrecognized model codes instead of guessing." },
             { "inputSchema", new Dictionary<string, object>
                 {
                     { "type", "object" },
@@ -1003,48 +1003,7 @@ class VidaMcpServer
     // -------------------------------------------------------------
     private static string ToolDecodeVin(string vin)
     {
-        if (string.IsNullOrEmpty(vin) || vin.Length != 17)
-        {
-            return "Invalid VIN. A standard Volvo VIN must be exactly 17 characters.";
-        }
-
-        vin = vin.ToUpperInvariant();
-        var sb = new StringBuilder();
-        sb.AppendLine("### 🚗 Volvo VIN Decode: `" + vin + "`");
-        sb.AppendLine();
-
-        string wmi = vin.Substring(0, 3);
-        string country = (wmi == "YV1") ? "Sweden (Gothenburg)" : (wmi == "YV4") ? "Sweden (Torslanda)" : (wmi == "YB1") ? "Belgium (Ghent)" : "Volvo Manufacturer";
-        sb.AppendLine("- **Manufacturer & Origin:** " + country + " (`" + wmi + "`)");
-
-        char modelCode = vin[3];
-        string model = "Volvo " + modelCode;
-        if (modelCode == 'B') model = "XC90";
-        else if (modelCode == 'S') model = "XC70 (2008+) / V70";
-        else if (modelCode == 'A') model = "S80";
-        else if (modelCode == 'F') model = "S60 / V60";
-        else if (modelCode == 'M') model = "C30 / S40 / V50 / C70";
-        sb.AppendLine("- **Vehicle Model Series:** " + model);
-
-        char yearChar = vin[9];
-        int year = 0;
-        if (yearChar >= '1' && yearChar <= '9') year = 2000 + (yearChar - '0');
-        else if (yearChar == 'A') year = 2010;
-        else if (yearChar == 'B') year = 2011;
-        else if (yearChar == 'C') year = 2012;
-        else if (yearChar == 'D') year = 2013;
-        else if (yearChar == 'E') year = 2014;
-        else if (yearChar == 'F') year = 2015;
-        sb.AppendLine("- **Model Year:** " + (year > 0 ? year.ToString() : yearChar.ToString()));
-
-        char plantChar = vin[10];
-        string plant = (plantChar == '1') ? "Torslanda, Sweden" : (plantChar == '2') ? "Ghent, Belgium" : (plantChar == 'J') ? "Uddevalla, Sweden" : "Factory Code " + plantChar;
-        sb.AppendLine("- **Assembly Plant:** " + plant);
-
-        string serial = vin.Substring(11, 6);
-        sb.AppendLine("- **Production Serial Number:** " + serial);
-
-        return sb.ToString();
+        return VinDecoder.Decode(vin);
     }
 
     // -------------------------------------------------------------
