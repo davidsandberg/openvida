@@ -158,6 +158,38 @@ internal sealed class VehicleIdentity
         }
     }
 
+    // The selected market may not cover this VIN (e.g. a North-American car looked up
+    // in the European market), so try the remaining VIDA markets before giving up.
+    internal static VehicleIdentity ResolveWithMarketFallback(string input, int preferredPartnerGroup)
+    {
+        try { return Resolve(input, preferredPartnerGroup); }
+        catch (InvalidOperationException) { }
+
+        using (var db = new SqlConnection(Database))
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT Id, Description FROM dbo.PartnerGroup ORDER BY Id";
+            db.Open();
+            var groups = new DataTable();
+            using (var reader = cmd.ExecuteReader()) groups.Load(reader);
+            foreach (DataRow row in groups.Rows)
+            {
+                int market = Convert.ToInt32(row["Id"], CultureInfo.InvariantCulture);
+                if (market == preferredPartnerGroup) continue;
+                try
+                {
+                    var vehicle = Resolve(input, market);
+                    vehicle.Warning = (vehicle.Warning == null ? "" : vehicle.Warning + " ")
+                        + "No match in the selected market; profile taken from VIDA market "
+                        + Convert.ToString(row["Description"]).Trim() + ".";
+                    return vehicle;
+                }
+                catch (InvalidOperationException) { }
+            }
+        }
+        throw new InvalidOperationException("No matching model in any installed VIDA market. Check the VIN.");
+    }
+
     private static int? OptionalKey(IEnumerable<DataRow> rows, string column)
     {
         int[] values = rows.Where(r => !r.IsNull(column))

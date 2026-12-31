@@ -111,7 +111,7 @@ static partial class Program
             string vin = readVin();
             if (!string.IsNullOrEmpty(vin) && !string.Equals(vin.Trim(), TargetVIN, StringComparison.OrdinalIgnoreCase))
             {
-                var vehicle = VehicleIdentity.Resolve(vin.Trim(), VehicleIdentity.GenericMarket);
+                var vehicle = VehicleIdentity.ResolveWithMarketFallback(vin.Trim(), VehicleIdentity.GenericMarket);
                 if (vehicle.Warning != null && MessageBox.Show(owner, vehicle.Warning + "\r\n\r\n" + vehicle.Summary +
                     "\r\nEquipment and procedures can differ. Use this profile?", "Approximate vehicle profile",
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
@@ -253,7 +253,7 @@ static partial class Program
             open.Click += (s, e) => {
                 try
                 {
-                    var vehicle = VehicleIdentity.Resolve(vin.Text, (int)market.SelectedValue);
+                    var vehicle = VehicleIdentity.ResolveWithMarketFallback(vin.Text, (int)market.SelectedValue);
                     if (vehicle.Warning != null && MessageBox.Show(form, vehicle.Warning + "\r\n\r\n" + vehicle.Summary +
                         "\r\nEquipment and procedures can differ. Use this profile?", "Approximate vehicle profile",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
