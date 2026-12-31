@@ -471,10 +471,12 @@ static partial class Program
                 if (cboPub.Items.Count > 0)
                 {
                     int selIdx = 0;
+                    string pubYear = ActiveVehicle.ProfileYear != null && ActiveVehicle.ProfileYear.Length >= 4
+                        ? ActiveVehicle.ProfileYear.Substring(0, 4) : null;
                     for (int i = 0; i < cboPub.Items.Count; i++)
                     {
                         EwdPublicationItem pi = cboPub.Items[i] as EwdPublicationItem;
-                        if (pi != null && pi.Name.Contains(ActiveVehicle.ProfileYear.Substring(0, 4)) && !pi.Name.Contains("Supplement"))
+                        if (pi != null && pubYear != null && pi.Name.Contains(pubYear) && !pi.Name.Contains("Supplement"))
                         {
                             selIdx = i;
                             break;
@@ -650,7 +652,20 @@ static partial class Program
             };
 
             _wiringDiagramsPnl = wiringPnl;
-            cboModel.SelectedIndex = Array.FindIndex(models, m => string.Equals(m.DisplayName, ActiveVehicle.Model, StringComparison.OrdinalIgnoreCase));
+            // EWD names carry generation suffixes ("XC60 (-16)"), so also match on the
+            // base model name; fall back to the first entry instead of an empty selection.
+            int modelIdx = Array.FindIndex(models, m => string.Equals(m.DisplayName, ActiveVehicle.Model, StringComparison.OrdinalIgnoreCase));
+            if (modelIdx < 0 && !string.IsNullOrEmpty(ActiveVehicle.Model))
+            {
+                string baseModel = ActiveVehicle.Model.Trim();
+                modelIdx = Array.FindIndex(models, m =>
+                {
+                    string name = m.DisplayName ?? "";
+                    int paren = name.IndexOf('(');
+                    return string.Equals((paren >= 0 ? name.Substring(0, paren) : name).Trim(), baseModel, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            cboModel.SelectedIndex = modelIdx < 0 && cboModel.Items.Count > 0 ? 0 : modelIdx;
             _wiringTabConfigured = true;
             Console.WriteLine("[Launcher] Electronic Wiring Diagrams (EWD) tab initialized successfully with native WebView2 PDF viewer!");
         }
