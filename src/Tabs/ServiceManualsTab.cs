@@ -139,6 +139,7 @@ static partial class Program
             searchBar.Controls.Add(btnSearch);
             searchBar.Controls.Add(btnReset);
             searchBar.Controls.Add(lblStatus);
+            WindowLayout.WrapToolbar(searchBar, new Control[] { lblSearch, txtSearch, btnSearch, btnReset, lblStatus });
 
             // Splitter layout for manuals: Left = Category Tree & Procedures, Right = Document Viewer
             SplitContainer splitManuals = new SplitContainer();

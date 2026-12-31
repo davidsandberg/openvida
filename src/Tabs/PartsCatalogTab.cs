@@ -85,6 +85,7 @@ static partial class Program
 
             Label lblStatus = new Label { Text = "Loading parts database...", Location = new Point(895, 16), AutoSize = true, Font = new Font("Segoe UI", 9.0f, FontStyle.Italic), ForeColor = Color.FromArgb(100, 110, 120) };
             headerPnl.Controls.Add(lblStatus);
+            WindowLayout.WrapToolbar(headerPnl, new Control[] { lblModel, cboModel, chkActiveEngine, lblSearch, txtSearch, btnSearch, btnReset, lblStatus });
 
             // 2. Main 3-Pane SplitContainer Layout
             SplitContainer splitMain = new SplitContainer();
@@ -144,14 +145,10 @@ static partial class Program
             Label lblDiagCode = new Label { Text = "Exploded Diagram", Dock = DockStyle.Left, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9.0f, FontStyle.Bold), ForeColor = Color.FromArgb(50, 60, 70) };
             diagHeader.Controls.Add(lblDiagCode);
 
-            FlowLayoutPanel pnlZoomTools = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
             Button btnZoomOut = new Button { Text = "－", Width = 30, Height = 26, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
             Button btnZoomFit = new Button { Text = "Fit", Width = 38, Height = 26, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
             Button btnZoomIn = new Button { Text = "＋", Width = 30, Height = 26, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand };
-            pnlZoomTools.Controls.Add(btnZoomOut);
-            pnlZoomTools.Controls.Add(btnZoomFit);
-            pnlZoomTools.Controls.Add(btnZoomIn);
-            diagHeader.Controls.Add(pnlZoomTools);
+            WindowLayout.WrapToolbar(diagHeader, new Control[] { lblDiagCode, btnZoomOut, btnZoomFit, btnZoomIn });
 
             Panel diagScrollPnl = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
             diagContainer.Controls.Add(diagScrollPnl);
