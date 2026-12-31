@@ -9,13 +9,14 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Vcc.Vida.DiagSwdl.AppServices.VehicleAccess;
+using Vcc.Vida.DiagSwdl.Core;
 using Vcc.Vida.DiagSwdl.BizServices.VehicleCommProvider;
 using Vcc.Vida.DiagSwdl.UI.Diagnostics;
 using Vcc.Vida.DiagSwdl.VehCom2;
 
 static partial class Program
 {
-    internal static VehicleIdentity ActiveVehicle { get; private set; }
+    internal static VehicleIdentity ActiveVehicle { get; set; }
     static Vcc.Vida.DiagSwdl.ValueObjects.Common.VehicleVO nativeVehicle;
     static string TargetVIN { get { return ActiveVehicle.Vin; } }
     static string TargetProfile { get { return ActiveVehicle.ProfileId; } }
@@ -89,32 +90,109 @@ static partial class Program
         ActiveVehicle = VehicleIdentity.Generic();
     }
 
-    // Runs the identification dialog on demand (from the adapter menu) and restarts
-    // OpenVIDA with the identified VIN so the whole profile stack reloads cleanly.
+    // READ VEHICLE entry point: tries to identify the connected car (native VIN read)
+    // and swaps its profile in place before the readout runs, so the separate
+    // "Identify vehicle" entry is no longer needed. When no VIN can be read and no
+    // real vehicle profile is active yet, the manual identification dialog is offered.
+    static void IdentifyVehicleBeforeReadout(Form owner)
+    {
+        var btn = _topBarReadVehicleBtn;
+        try
+        {
+            if (btn != null && !btn.IsDisposed) { btn.Enabled = false; btn.Text = "⏳ Reading VIN..."; }
+            Cursor.Current = Cursors.WaitCursor;
+            var readVin = CreateVinReader(CommToolManager.CurrentTool);
+            string vin = readVin();
+            if (!string.IsNullOrEmpty(vin) && !string.Equals(vin.Trim(), TargetVIN, StringComparison.OrdinalIgnoreCase))
+            {
+                var vehicle = VehicleIdentity.Resolve(vin.Trim(), VehicleIdentity.GenericMarket);
+                if (vehicle.Warning != null && MessageBox.Show(owner, vehicle.Warning + "\r\n\r\n" + vehicle.Summary +
+                    "\r\nEquipment and procedures can differ. Use this profile?", "Approximate vehicle profile",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+                ApplyVehicleIdentity(vehicle);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("Vehicle", "VIN read before readout failed: " + ex.GetBaseException().Message);
+            if (ActiveVehicle != null && ActiveVehicle.Warning != null)
+            {
+                // No car reachable and nothing identified yet: offer VIN read / manual entry.
+                IdentifyVehicleAndReload(owner);
+            }
+        }
+        finally
+        {
+            Cursor.Current = Cursors.Default;
+            if (btn != null && !btn.IsDisposed)
+            {
+                btn.Enabled = true;
+                btn.Text = "⚡ READ VEHICLE (" + (CommToolManager.IsCurrentToolDice ? "DiCE" : "J2534") + " OBD-II)";
+            }
+        }
+    }
+
+    // Shows the identification dialog (VIN read from the connected vehicle or manual entry)
+    // and, once confirmed, swaps the active vehicle profile in place: the diagnostic control,
+    // vehicle profile cache and top bar are refreshed without restarting OpenVIDA.
     static void IdentifyVehicleAndReload(Form owner)
     {
         var vehicle = IdentifyVehicleDialog(owner);
         if (vehicle == null) return;
-        if (MessageBox.Show(owner, "Load the identified vehicle profile?\r\n\r\n" + vehicle.Summary +
-            "\r\n\r\nOpenVIDA will restart to load it.", "Vehicle identified",
-            MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+        if (vehicle.Warning != null) Logger.Warn("Vehicle", vehicle.Warning + " " + vehicle.Summary);
+        ApplyVehicleIdentity(vehicle);
+    }
 
-        var restartArgs = new List<string>();
-        if (IsMockSimulation) restartArgs.Add("/mock");
-        restartArgs.Add("/vin:" + vehicle.Vin);
-        restartArgs.Add("/market:" + vehicle.PartnerGroup.ToString(CultureInfo.InvariantCulture));
+    // Rebuilds the vehicle stack (native vehicle, profile cache, diagnostic control fields,
+    // top bar) from the newly selected identity without a process restart.
+    static void ApplyVehicleIdentity(VehicleIdentity vehicle)
+    {
+        ActiveVehicle = vehicle;
         try
         {
-            Process.Start(new ProcessStartInfo(Application.ExecutablePath, string.Join(" ", restartArgs)) { UseShellExecute = true });
+            nativeVehicle = ActiveVehicle.CreateVehicle();
+            vehProfile = new VehicleProfile(new[] { TargetProfile }, TargetProfile, nativeVehicle);
+            _cachedVehicleProfile = vehProfile;
+
+            var diag = _mainDiagControl;
+            if (diag != null && !diag.IsDisposed)
+            {
+                diag.PartnerGroup = TargetPartnerGroup;
+                diag.VIN = TargetVIN;
+                diag.ProfileId = TargetProfile;
+                diag.Model = ActiveVehicle.ModelCid.ToString(CultureInfo.InvariantCulture);
+                diag.ModelYear = ActiveVehicle.ProfileYear;
+                diag.Chassis = TargetVIN.Substring(11);
+            }
+
+            var mgr = GetDiagnosticManagerInstance();
+            if (mgr != null) BindDiagnosticVehicle(mgr);
+
+            if (_topBarTxtVin != null && !_topBarTxtVin.IsDisposed) _topBarTxtVin.Text = TargetVIN;
+            if (_topBarLblInfo != null && !_topBarLblInfo.IsDisposed) _topBarLblInfo.Text = ActiveVehicle.Summary;
+
+            if (_cachedVehInfoInstance != null)
+                InitializeCarStatus(_cachedVehInfoInstance, _cachedVehicleProfile);
+            if (mgr != null)
+                RegisterScriptingContext(_cachedVehicleProfile, mgr, null);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Could not restart OpenVIDA: " + ex.Message, "Restart", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            MessageBox.Show("Could not load the vehicle profile:\r\n" + ex.GetBaseException().Message +
+                "\r\n\r\nRestart OpenVIDA to load it reliably.", "Vehicle profile",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
-        ActiveVehicle = vehicle;
-        if (vehicle.Warning != null) Logger.Warn("Vehicle", vehicle.Warning + " " + vehicle.Summary);
-        Application.Exit();
+    }
+
+    static object GetDiagnosticManagerInstance()
+    {
+        try
+        {
+            var type = typeof(DiagnosticMainForm).Assembly.GetType("Vcc.Vida.DiagSwdl.UI.Diagnostics.DiagnosticManager", true);
+            return type.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public).GetValue(null, null);
+        }
+        catch { return null; }
     }
 
     static VehicleIdentity IdentifyVehicleDialog(Form owner)

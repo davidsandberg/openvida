@@ -77,6 +77,7 @@ static partial class Program
     static Button TopBarDeviceSelectButton = null;
     static Button _topBarReadVehicleBtn = null;
     static TextBox _topBarTxtVin = null;
+    static DiagnosticMainForm _mainDiagControl = null;
     static Label _topBarLblInfo = null;
 
     static void SyncVidaCommToolSetting()
@@ -556,13 +557,6 @@ static partial class Program
             }
 
             menu.Items.Add(new ToolStripSeparator());
-
-            var identifyItem = new ToolStripMenuItem("🚗 Identify vehicle...");
-            identifyItem.Click += (ts, te) =>
-            {
-                IdentifyVehicleAndReload(mainForm);
-            };
-            menu.Items.Add(identifyItem);
 
             var testAdapterItem = new ToolStripMenuItem("🔍 Test Selected Adapter...");
             testAdapterItem.Click += (ts, te) =>
@@ -1236,6 +1230,7 @@ static partial class Program
         Console.WriteLine("[Launcher] Initializing DiagnosticMainForm...");
 
         var diag = new DiagnosticMainForm();
+        _mainDiagControl = diag;
 
         _diagnosticsMainPanel = diag.GetType().GetField("_mainPanel", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(diag) as Panel;
 
@@ -1388,6 +1383,9 @@ static partial class Program
 
         {
 
+            // Identification is folded into READ VEHICLE: the VIN is read from the
+            // connected car first and its profile is applied in place before readout.
+            IdentifyVehicleBeforeReadout(mainForm);
             ExecuteVehicleReadout(diag);
 
         };
