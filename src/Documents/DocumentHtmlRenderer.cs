@@ -58,7 +58,7 @@ static partial class Program
         return "";
     }
 
-    static string RenderDocumentHtml(string docId, string highlight)
+    static string RenderDocumentHtml(string docId, string highlight, int? manualRow = null)
 
     {
 
@@ -85,9 +85,17 @@ static partial class Program
 
                 {
 
-                    cmd.CommandText = "SELECT TOP 1 title, XmlContent FROM Document WHERE chronicleId = @id OR nevisId = @id OR projectDocumentId = @id ORDER BY version DESC";
-
-                    cmd.Parameters.AddWithValue("@id", cleanId);
+                    // A filtered manual has already resolved the applicable document version.
+                    if (manualRow.HasValue)
+                    {
+                        cmd.CommandText = "SELECT title, XmlContent FROM Document WHERE id = @row";
+                        cmd.Parameters.Add("@row", System.Data.SqlDbType.Int).Value = manualRow.Value;
+                    }
+                    else
+                    {
+                        cmd.CommandText = "SELECT TOP 1 title, XmlContent FROM Document WHERE chronicleId = @id OR nevisId = @id OR projectDocumentId = @id ORDER BY version DESC";
+                        cmd.Parameters.AddWithValue("@id", cleanId);
+                    }
 
                     using (var r = cmd.ExecuteReader())
 
@@ -106,7 +114,7 @@ static partial class Program
                 }
 
                                 // If found single document (e.g. DTC Information), also check if it belongs to a TreeItem with associated documents (e.g. Fault-tracing)
-                if (docs.Count == 1)
+                if (!manualRow.HasValue && docs.Count == 1)
                 {
                     try
                     {
@@ -143,6 +151,8 @@ static partial class Program
                     }
                     catch {}
                 }
+
+                if (manualRow.HasValue && docs.Count == 0) return "<p>Selected document unavailable.</p>";
 
                 // Try 2: Via TreeItem
 

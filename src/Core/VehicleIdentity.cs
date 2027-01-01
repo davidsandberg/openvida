@@ -15,6 +15,7 @@ internal sealed class VehicleIdentity
     internal int ModelCid, ModelYear, PartnerGroup;
     internal int? EngineCid, TransmissionCid;
     internal string Warning;
+    internal bool IsGeneric;
 
     internal string Summary
     {
@@ -31,6 +32,7 @@ internal sealed class VehicleIdentity
     internal static VehicleIdentity Generic()
     {
         var vehicle = Resolve(GenericVin, GenericMarket);
+        vehicle.IsGeneric = true;
         vehicle.Warning = "No vehicle identified - generic profile for browsing documents and wiring diagrams.";
         return vehicle;
     }

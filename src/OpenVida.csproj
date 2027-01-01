@@ -112,6 +112,7 @@
     <Compile Include="Documents\DtcExtendedDialogModernizer.cs" />
     <Compile Include="Tabs\TabControls.cs" />
     <Compile Include="Tabs\VehicleCommTab.cs" />
+    <Compile Include="Tabs\ManualIndex.cs" />
     <Compile Include="Tabs\ServiceManualsTab.cs" />
     <Compile Include="Tabs\PartsCatalogTab.cs" />
     <Compile Include="Tabs\WiringDiagramsTab.cs" />

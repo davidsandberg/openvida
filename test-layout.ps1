@@ -3,7 +3,8 @@ param(
     [string]$DiagnosticsPath,
     [string]$WiringDiagramsPath,
     [switch]$WithGui,
-    [switch]$Launch
+    [switch]$Launch,
+    [switch]$ManualsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +49,17 @@ foreach ($folder in @('Core', 'Hardware', 'Diagnostics', 'Documents', 'Tabs', 'T
 $launcher = Join-Path $diag 'VidaLauncher.exe'
 & $csc /nologo /platform:x86 /target:exe "/out:$launcher" @references @sources | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compilation failed.' }
+
+# Exercise the real identity change and manuals tab without a vehicle or IPC.
+if ($ManualsOnly) {
+    $manualTest = Join-Path $diag 'ManualSmoke.exe'
+    & $csc /nologo /platform:x86 /target:exe /main:ManualSmoke `
+        "/out:$manualTest" @references @sources (Join-Path $repo 'tests\ManualSmoke.cs') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Manuals test compilation failed.' }
+    & $manualTest | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'Manuals GUI test failed.' }
+    return
+}
 
 $unitTests = Join-Path $scratch 'WindowLayoutTests.exe'
 & $csc /nologo /langversion:4 /platform:x86 /target:exe "/out:$unitTests" `
