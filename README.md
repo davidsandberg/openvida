@@ -196,6 +196,8 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
 
 ### Packing a Portable VIDA Data Archive (`pack_data.bat`)
 
+> **Check active database locations before packing.** `pack_data.bat` uses `sqlcmd` over local shared memory to verify that all nine databases are online and all active files are in this installation's `VIDA\db`. If verification fails, or if any files are outside `VIDA\db`, it stops before taking databases offline or creating an archive. Use SQL Server backup for databases whose files are elsewhere.
+
 If you already have a working OpenVIDA installation and want to package its `VIDA\` folder into a single clean archive (`OpenVIDA_Data_2014D.7z`) for backup or installing on another PC:
 
 ```cmd
