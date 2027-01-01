@@ -2368,6 +2368,39 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             }
         }
 
+        private static string ExistingLog(string path)
+        {
+            // File.Exists also returns false on access errors. Only a missing log permits a rebuild.
+            try
+            {
+                File.GetAttributes(path);
+                return path;
+            }
+            catch (FileNotFoundException) { return null; }
+        }
+
+        private void TryAttachDatabase(SqlConnection conn, string dbName, string mdfPath, string ldfPath)
+        {
+            using (SqlCommand attachCmd = conn.CreateCommand())
+            {
+                attachCmd.CommandTimeout = 120;
+                if (ldfPath != null)
+                {
+                    attachCmd.CommandText = string.Format(
+                        "CREATE DATABASE [{0}] ON (FILENAME = N'{1}'), (FILENAME = N'{2}') FOR ATTACH;",
+                        dbName, mdfPath.Replace("'", "''"), ldfPath.Replace("'", "''"));
+                }
+                else
+                {
+                    AppendLog("No transaction log supplied for [" + dbName + "]; requesting a log rebuild.");
+                    attachCmd.CommandText = string.Format(
+                        "CREATE DATABASE [{0}] ON (FILENAME = N'{1}') FOR ATTACH_REBUILD_LOG;",
+                        dbName, mdfPath.Replace("'", "''"));
+                }
+                attachCmd.ExecuteNonQuery();
+            }
+        }
+
         private void EnsureSqlServiceRunning()
         {
             // 1. Ensure MSSQL$SQLEXPRESS service is running
@@ -2480,7 +2513,6 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 {
                     string dbName = db.Name;
                     string mdfPath = Path.Combine(dbFolder, db.DataFile);
-                    string ldfPath = Path.Combine(dbFolder, db.LogFile);
                     string before, now;
                     reuse.TryGetValue(dbName, out before);
                     current.TryGetValue(dbName, out now);
@@ -2492,40 +2524,9 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                     }
                     else if (File.Exists(mdfPath))
                     {
+                        string ldfPath = ExistingLog(Path.Combine(dbFolder, db.LogFile));
                         AppendLog("Attaching database [" + dbName + "] from " + mdfPath + "...");
-                        try
-                        {
-                            using (SqlCommand attachCmd = conn.CreateCommand())
-                            {
-                                attachCmd.CommandTimeout = 120;
-                                if (File.Exists(ldfPath))
-                                {
-                                    attachCmd.CommandText = string.Format(
-                                        "CREATE DATABASE [{0}] ON (FILENAME = N'{1}'), (FILENAME = N'{2}') FOR ATTACH;",
-                                        dbName, mdfPath.Replace("'", "''"), ldfPath.Replace("'", "''"));
-                                }
-                                else
-                                {
-                                    attachCmd.CommandText = string.Format(
-                                        "CREATE DATABASE [{0}] ON (FILENAME = N'{1}') FOR ATTACH_REBUILD_LOG;",
-                                        dbName, mdfPath.Replace("'", "''"));
-                                }
-                                attachCmd.ExecuteNonQuery();
-                            }
-                        }
-                        catch (Exception exAttach)
-                        {
-                            AppendLog("Standard attach noted (" + exAttach.Message + "); retrying with FOR ATTACH_REBUILD_LOG...");
-                            try { if (File.Exists(ldfPath)) File.Delete(ldfPath); } catch { }
-                            using (SqlCommand rebuildCmd = conn.CreateCommand())
-                            {
-                                rebuildCmd.CommandTimeout = 120;
-                                rebuildCmd.CommandText = string.Format(
-                                    "CREATE DATABASE [{0}] ON (FILENAME = N'{1}') FOR ATTACH_REBUILD_LOG;",
-                                    dbName, mdfPath.Replace("'", "''"));
-                                rebuildCmd.ExecuteNonQuery();
-                            }
-                        }
+                        TryAttachDatabase(conn, dbName, mdfPath, ldfPath);
                     }
                     else
                     {
