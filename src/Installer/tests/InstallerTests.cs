@@ -81,6 +81,19 @@ static class InstallerTests
             throw new Exception("Only a matching, recorded database may be brought online.");
     }
 
+    private static void CheckUninstallProcessScope()
+    {
+        const string target = @"C:\OpenVida1";
+        if (!Program.IsInstallationProcess("VidaLauncher", @"C:\OpenVida1\VIDA\VidaLauncher.exe", target) ||
+            !Program.IsInstallationProcess("java", @"c:\openvida1\java\java.exe", target) ||
+            Program.IsInstallationProcess("VidaLauncher", @"C:\OpenVida2\VidaLauncher.exe", target) ||
+            Program.IsInstallationProcess("VidaMcp", @"C:\OpenVida1-other\VidaMcp.exe", target) ||
+            Program.IsInstallationProcess("java", @"C:\Java\java.exe", target) ||
+            Program.IsInstallationProcess("cmd", @"C:\OpenVida1\cmd.exe", target) ||
+            Program.IsInstallationProcess("VidaLauncher", null, target))
+            throw new Exception("Uninstall must stop only known processes whose executable is inside the installation.");
+    }
+
     static void Main(string[] args)
     {
         // In the isolated packer fixture this executable stands in for sqlcmd.
@@ -96,6 +109,7 @@ static class InstallerTests
         if (Program.RunQuietRunner(failure) != 23)
             throw new Exception("Silent uninstall must return the runner's error before cleanup.");
 
+        CheckUninstallProcessScope();
         string target = Path.Combine(Path.GetTempPath(), "OpenVidaTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(target);
         try

@@ -314,67 +314,56 @@ namespace OpenVidaInstaller
             }
         }
 
+        private static bool IsKnownInstallationProcess(string name)
+        {
+            return string.Equals(name, "VidaLauncher", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "VidaMcp", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "OpenVidaUninstall", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "OpenVidaUninstall_Runner", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "Uninstall", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "OpenVidaSetup", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "java", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool IsInstallationProcess(string name, string executablePath, string targetDir)
+        {
+            return IsKnownInstallationProcess(name) && !string.IsNullOrEmpty(executablePath) &&
+                Path.GetFullPath(executablePath).StartsWith(
+                    Path.GetFullPath(targetDir).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static void PerformUninstallSteps(string targetDir, Action<string> log, int parentId = 0)
         {
             var manifest = new DatabaseManifest(targetDir);
-            // 1. Stop VidaLauncher, VidaMcp, and JBoss java.exe/cmd.exe running from targetDir
-            log("Step 1/4: Stopping OpenVIDA and JBoss background processes...");
-            try
+            log("Step 1/4: Stopping processes running from the installation...");
+            foreach (Process p in Process.GetProcesses())
             {
-                foreach (Process p in Process.GetProcesses())
+                try
                 {
-                    try
-                    {
-                        if (p.Id == Process.GetCurrentProcess().Id || p.Id == parentId) continue;
-                        string pName = p.ProcessName;
-                        if (string.Equals(pName, "VidaLauncher", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "VidaMcp", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "OpenVidaUninstall", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "OpenVidaUninstall_Runner", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "Uninstall", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "OpenVidaSetup", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(pName, "java", StringComparison.OrdinalIgnoreCase))
-                        {
-                            bool match = true;
-                            try
-                            {
-                                string modPath = p.MainModule.FileName;
-                                if (!string.IsNullOrEmpty(modPath) &&
-                                    !modPath.StartsWith(targetDir + "\\", StringComparison.OrdinalIgnoreCase) &&
-                                    string.Equals(pName, "java", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    match = false;
-                                }
-                            }
-                            catch { }
+                    if (p.Id == Process.GetCurrentProcess().Id || p.Id == parentId) continue;
+                    string name;
+                    try { name = p.ProcessName; }
+                    catch (InvalidOperationException) { continue; }
+                    if (!IsKnownInstallationProcess(name)) continue;
 
-                            if (match)
-                            {
-                                p.Kill();
-                                p.WaitForExit(4000);
-                            }
-                        }
-                    }
-                    catch { }
-                    finally
+                    string executablePath;
+                    try { executablePath = p.MainModule.FileName; }
+                    catch (System.ComponentModel.Win32Exception ex)
                     {
-                        try { p.Dispose(); } catch { }
+                        throw new InvalidOperationException("Cannot verify the executable path of process " + p.Id +
+                            "; close it or run uninstall with sufficient permissions.", ex);
                     }
-                }
+                    catch (InvalidOperationException) { continue; }
+                    if (!IsInstallationProcess(name, executablePath, targetDir)) continue;
 
-                // Also terminate any cmd.exe wrapper running jboss.bat
-                ProcessStartInfo psiWmic = new ProcessStartInfo("wmic.exe", "process where \"name='cmd.exe' and commandline like '%jboss%'\" call terminate")
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using (Process pw = Process.Start(psiWmic))
-                {
-                    pw.WaitForExit(5000);
+                    log("Stopping installation process " + p.Id + ": " + executablePath);
+                    try { p.Kill(); }
+                    catch (InvalidOperationException) { continue; }
+                    if (!p.WaitForExit(4000))
+                        throw new InvalidOperationException("Could not stop installation process " + p.Id + ": " + executablePath);
                 }
-                Thread.Sleep(800);
+                finally { p.Dispose(); }
             }
-            catch { }
 
             log("Step 2/4: Checking database ownership before removing files...");
             InstalledDatabase.Uninstall(targetDir, manifest, log);
