@@ -184,6 +184,7 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
 6. **Automated SQL Server Express Configuration**:
    - Starts the `MSSQL$SQLEXPRESS` service if stopped.
    - Enables Mixed Mode Authentication (`LoginMode = 2`) and static TCP/IP port `1433`.
+   - Before deployment, checks SQL Server metadata (`VIEW ANY DEFINITION` required). Setup asks before reusing existing VIDA databases, skips their extraction, and stops on offline databases or conflicting installations. Choose **No** to cancel without deploying files.
    - Attaches all 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`.
    - Creates and maps the `ASUser` and `PPUsers` logins (`db_owner`) across all 9 databases and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix.
 7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in the **32-bit** per-user COM view (`HKCU\Software\Classes\WOW6432Node\CLSID` on 64-bit Windows) so the x86 `VidaLauncher.exe` can create the IsoView control (eliminating IsoView ActiveX / `REGDB_E_CLASSNOTREG` errors; `VidaLauncher.exe` also re-registers it at startup if the entry is missing or stale; the `Assembly` value is read from the DLL manifest), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.

@@ -512,6 +512,22 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 Files.TrueForAll(p => string.Equals(Path.GetDirectoryName(p), folder, StringComparison.OrdinalIgnoreCase));
         }
 
+        internal static Dictionary<string, string> Reusable(string target, Dictionary<string, InstalledDatabase> current)
+        {
+            string local = Path.Combine(target, @"VIDA\db");
+            var reuse = new Dictionary<string, string>();
+            foreach (var expected in VidaInstallMedia.Databases)
+            {
+                InstalledDatabase db;
+                if (!current.TryGetValue(expected.Name, out db)) continue;
+                if (!db.Online || !db.Matches(local, expected))
+                    throw new InvalidOperationException("Database [" + expected.Name + "] is offline or belongs to another installation: " +
+                        db.Primary + ". Resolve the conflict in SQL Server before continuing.");
+                reuse.Add(expected.Name, db.Primary);
+            }
+            return reuse;
+        }
+
         internal static void Uninstall(string target, Action<string> log)
         {
             string local = Path.Combine(target, @"VIDA\db");
@@ -1730,6 +1746,12 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                         ShowStep(3);
                     }));
                 }
+                catch (OperationCanceledException)
+                {
+                    _isInstalling = false;
+                    AppendLog("Installation cancelled before deployment.");
+                    BeginInvoke(new Action(() => ShowStep(1)));
+                }
                 catch (Exception ex)
                 {
                     _isInstalling = false;
@@ -1777,6 +1799,8 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
 
             UpdateProgress(5, "Step 1/7: Verifying VIDA & EWD source file contents...");
             VerifyInstallationSources(vidaSrc, ewdSrc);
+            EnsureSqlServiceRunning();
+            var reuse = CheckExistingDatabases(targetDir);
 
             Directory.CreateDirectory(targetDir);
 
@@ -1801,7 +1825,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
 
             // Step C: Install / Extract VIDA 2014D Prerequisite Data
             UpdateProgress(18, "Step 3/7: Deploying VIDA 2014D runtime & databases...");
-            DeployVidaDataSource(vidaSrc, targetDir, sevenZipExe);
+            DeployVidaDataSource(vidaSrc, targetDir, sevenZipExe, reuse);
 
             // Re-extract OpenVIDA payload on top so our patched VidaLauncher.exe, DummyIsoView.dll, and components.config.xml take precedence over raw VIDA files!
             UpdateProgress(52, "Step 4/7: Applying OpenVIDA native patches & assemblies...");
@@ -1830,7 +1854,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
 
             // Step E: Configure SQL Server Express & Attach 9 Databases
             UpdateProgress(78, "Step 6/7: Configuring SQL Server Express & attaching 9 VIDA databases...");
-            ConfigureSqlServerAndDatabases(targetDir);
+            ConfigureSqlServerAndDatabases(targetDir, reuse);
 
             // Step F: Register COM (DummyIsoView), Optional DiCE Driver + J2534 Registry, and Shortcuts
             UpdateProgress(92, "Step 7/7: Registering COM components, DiCE driver/J2534, and shortcuts...");
@@ -2167,16 +2191,56 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             }
         }
 
-        private void DeployVidaDataSource(string vidaSrc, string targetDir, string sevenZipExe)
+        private Dictionary<string, string> CheckExistingDatabases(string targetDir)
+        {
+            Dictionary<string, string> reuse;
+            using (var conn = new SqlConnection(InstalledDatabase.Master))
+            {
+                conn.Open();
+                reuse = InstalledDatabase.Reusable(targetDir, InstalledDatabase.Read(conn));
+            }
+            var existing = new List<string>(reuse.Values);
+            foreach (var db in VidaInstallMedia.Databases)
+            {
+                if (reuse.ContainsKey(db.Name)) continue;
+                string local = Path.Combine(targetDir, "VIDA", "db", db.DataFile);
+                if (File.Exists(local)) existing.Add(local + " (detached)");
+                else if (File.Exists(Path.Combine(targetDir, "VIDA", "db", db.LogFile)))
+                    throw new IOException("An existing transaction log has no matching MDF: " + db.LogFile);
+            }
+            if (existing.Count == 0) return reuse;
+
+            string message = "Reuse the following VIDA databases instead of extracting new copies?\r\n\r\n" +
+                string.Join("\r\n", existing) + "\r\n\r\nSetup will configure VIDA login access.\r\n" +
+                "Choose No to cancel. For a clean install, back up and detach existing databases and use an empty target.";
+            var answer = (DialogResult)Invoke(new Func<DialogResult>(() => MessageBox.Show(this, message,
+                "Existing VIDA databases", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2)));
+            if (answer != DialogResult.Yes) throw new OperationCanceledException();
+            foreach (var item in reuse) AppendLog("Reusing [" + item.Key + "] from " + item.Value);
+            return reuse;
+        }
+
+        private void DeployVidaDataSource(string vidaSrc, string targetDir, string sevenZipExe, Dictionary<string, string> reuse)
         {
             vidaSrc = Path.GetFullPath(vidaSrc);
             string targetVidaDir = Path.Combine(targetDir, "VIDA");
             Directory.CreateDirectory(targetVidaDir);
+            var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var db in VidaInstallMedia.Databases)
+            {
+                if (reuse.ContainsKey(db.Name) || File.Exists(Path.Combine(targetVidaDir, "db", db.DataFile)))
+                {
+                    skip.Add(db.DataFile);
+                    skip.Add(db.LogFile);
+                }
+            }
+            string exclusions = "";
+            foreach (string file in skip) exclusions += " -xr!" + file;
 
             VidaInstallMedia media = TryOpenVidaInstallMedia(vidaSrc, sevenZipExe);
             if (media != null)
             {
-                media.Deploy(targetDir);
+                media.Deploy(targetDir, skip);
                 return;
             }
 
@@ -2193,7 +2257,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 }
 
                 AppendLog("Copying VIDA directory from: " + actualVidaSrc);
-                CopyDirectoryRecursive(actualVidaSrc, targetVidaDir);
+                CopyDirectoryRecursive(actualVidaSrc, targetVidaDir, skip);
                 return;
             }
 
@@ -2206,23 +2270,24 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             string directArgs = string.Format(
                 "x -y -aos \"-tntfs.mbr.vmdk\" \"{0}\" \"VIDA\\db\\*\" \"VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" \"VIDA\\System\\config\\*\" \"VIDA\\commToolInformation.xml\" -o\"{1}\"",
                 vidaSrc, targetDir);
-            RunProcessLogged(sevenZipExe, directArgs, true);
+            RunProcessLogged(sevenZipExe, directArgs + exclusions, true);
 
                 // Ensure VIDA\System\Log\Diagnostics directory exists for runtime logging
                 Directory.CreateDirectory(Path.Combine(targetVidaDir, @"System\Log\Diagnostics"));
 
-                // Verify if VIDA\db\BaseData_Data.MDF was extracted; if the VMDK had multiple partitions (e.g. 1.ntfs), fall back to partition-prefixed extraction
-                if (!File.Exists(Path.Combine(targetVidaDir, @"db\BaseData_Data.MDF")))
+                // Reused databases may have no local MDF, so check the Diagnostics client too.
+                if (!File.Exists(Path.Combine(targetVidaDir, VidaInstallMedia.InstalledDiagnosticsDir, "Core.dll"))
+                    || (!skip.Contains("BaseData_Data.MDF") && !File.Exists(Path.Combine(targetVidaDir, @"db\BaseData_Data.MDF"))))
                 {
                     AppendLog("Primary NTFS partition did not place VIDA\\db directly; probing multi-partition VMDK layout...");
-                    RunProcessLogged(sevenZipExe, string.Format("x -y -aos \"-tvmdk\" \"{0}\" \"VIDA\\db\\*\" \"VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" \"0.ntfs\\VIDA\\db\\*\" \"0.ntfs\\VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" \"1.ntfs\\VIDA\\db\\*\" \"1.ntfs\\VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" -o\"{1}\"", vidaSrc, targetDir), true);
+                    RunProcessLogged(sevenZipExe, string.Format("x -y -aos \"-tvmdk\" \"{0}\" \"VIDA\\db\\*\" \"VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" \"0.ntfs\\VIDA\\db\\*\" \"0.ntfs\\VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" \"1.ntfs\\VIDA\\db\\*\" \"1.ntfs\\VIDA\\jboss\\standalone\\deployments\\VidaEar.ear\\VidaWeb.war\\Diagnostics\\*\" -o\"{1}\"", vidaSrc, targetDir) + exclusions, true);
 
                     foreach (string partDir in new[] { "0.ntfs", "1.ntfs" })
                     {
                         string ntfsVida = Path.Combine(targetDir, partDir + @"\VIDA");
                         if (Directory.Exists(ntfsVida))
                         {
-                            CopyDirectoryRecursive(ntfsVida, targetVidaDir);
+                            CopyDirectoryRecursive(ntfsVida, targetVidaDir, skip);
                             try { Directory.Delete(Path.Combine(targetDir, partDir), true); } catch { }
                         }
                     }
@@ -2231,13 +2296,13 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             else
             {
                 AppendLog("Extracting VIDA data archive: " + Path.GetFileName(vidaSrc));
-                RunProcessLogged(sevenZipExe, string.Format("x -y -aos \"{0}\" -o\"{1}\"", vidaSrc, targetVidaDir), true);
+                RunProcessLogged(sevenZipExe, string.Format("x -y -aos \"{0}\" -o\"{1}\"", vidaSrc, targetVidaDir) + exclusions, true);
 
                 string nestedVida = Path.Combine(targetVidaDir, "VIDA");
-                if (Directory.Exists(nestedVida) && Directory.Exists(Path.Combine(nestedVida, "db")) && !Directory.Exists(Path.Combine(targetVidaDir, "db")))
+                if (File.Exists(Path.Combine(nestedVida, VidaInstallMedia.InstalledDiagnosticsDir, "Core.dll")))
                 {
                     AppendLog("Normalizing nested VIDA\\ directory structure...");
-                    CopyDirectoryRecursive(nestedVida, targetVidaDir);
+                    CopyDirectoryRecursive(nestedVida, targetVidaDir, skip);
                     try { Directory.Delete(nestedVida, true); } catch { }
                 }
             }
@@ -2303,7 +2368,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             }
         }
 
-        private void ConfigureSqlServerAndDatabases(string targetDir)
+        private void EnsureSqlServiceRunning()
         {
             // 1. Ensure MSSQL$SQLEXPRESS service is running
             try
@@ -2326,6 +2391,10 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                     "Details: " + exSvc.Message);
             }
 
+        }
+
+        private void ConfigureSqlServerAndDatabases(string targetDir, Dictionary<string, string> reuse)
+        {
             // 2. Enable TCP/IP port 1433 & Mixed Mode Auth in Registry if running as Admin
             if (IsRunningAsAdministrator())
             {
@@ -2401,67 +2470,28 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             }
 
             // 4. Connect to localhost\SQLEXPRESS and attach all 9 databases
-            var dbMap = new Dictionary<string, string[]>()
-            {
-                { "BaseData", new[] { "BaseData_Data.MDF", "BaseData_log.LDF" } },
-                { "EPC", new[] { "EPC_Data.mdf", "EPC_Log.ldf" } },
-                { "AccessServer", new[] { "AccessServer.mdf", "AccessServer.ldf" } },
-                { "DiagSwdlRepository", new[] { "DiagSwdlRepository_Data.MDF", "DiagSwdlRepository_log.LDF" } },
-                { "CarCom", new[] { "CarComRT_Data.MDF", "CarComRT_Log.LDF" } },
-                { "DiagSwdlSession", new[] { "DiagSwdlSession_Data.MDF", "DiagSwdlSession_Log.LDF" } },
-                { "DiceTiming", new[] { "DiceTiming_Data.MDF", "DiceTiming_Log.LDF" } },
-                { "imagerepository", new[] { "imagerepository_data.mdf", "imagerepository_log.ldf" } },
-                { "servicerep_en-US", new[] { "servicerep_en-US.MDF", "servicerep_en-US.LDF" } }
-            };
-
-            string connStr = @"Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;Connection Timeout=10";
-            using (SqlConnection conn = new SqlConnection(connStr))
+            using (SqlConnection conn = new SqlConnection(InstalledDatabase.Master))
             {
                 conn.Open();
                 AppendLog("Connected to localhost\\SQLEXPRESS.");
 
-                foreach (var kvp in dbMap)
+                var current = InstalledDatabase.Reusable(targetDir, InstalledDatabase.Read(conn));
+                foreach (var db in VidaInstallMedia.Databases)
                 {
-                    string dbName = kvp.Key;
-                    string mdfPath = Path.Combine(dbFolder, kvp.Value[0]);
-                    string ldfPath = Path.Combine(dbFolder, kvp.Value[1]);
-
-                    bool alreadyOnline = false;
-                    using (SqlCommand checkCmd = conn.CreateCommand())
+                    string dbName = db.Name;
+                    string mdfPath = Path.Combine(dbFolder, db.DataFile);
+                    string ldfPath = Path.Combine(dbFolder, db.LogFile);
+                    string before, now;
+                    reuse.TryGetValue(dbName, out before);
+                    current.TryGetValue(dbName, out now);
+                    if (!string.Equals(before, now, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Database registration changed during setup: " + dbName);
+                    if (now != null)
                     {
-                        checkCmd.CommandText = @"
-SELECT d.state, mf.physical_name
-FROM sys.databases d
-LEFT JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1
-WHERE d.name = @db";
-                        checkCmd.Parameters.AddWithValue("@db", dbName);
-                        using (SqlDataReader rdr = checkCmd.ExecuteReader())
-                        {
-                            if (rdr.Read())
-                            {
-                                int state = rdr.IsDBNull(0) ? -1 : Convert.ToInt32(rdr.GetValue(0));
-                                string physName = rdr.IsDBNull(1) ? "" : rdr.GetString(1);
-                                if (state == 0 && (string.IsNullOrEmpty(physName) || File.Exists(physName)))
-                                {
-                                    alreadyOnline = true;
-                                }
-                            }
-                        }
-                    }
-
-                    if (alreadyOnline)
-                    {
-                        AppendLog("Database [" + dbName + "] is already attached and online.");
+                        AppendLog("Database [" + dbName + "] is online at " + now);
                     }
                     else if (File.Exists(mdfPath))
                     {
-                        // If a stale/offline entry exists in sys.databases, detach it first
-                        try
-                        {
-                            ExecuteSqlNonQuery(conn, string.Format("IF EXISTS (SELECT * FROM sys.databases WHERE name = '{0}') EXEC sp_detach_db '{0}', 'true';", dbName));
-                        }
-                        catch { }
-
                         AppendLog("Attaching database [" + dbName + "] from " + mdfPath + "...");
                         try
                         {
@@ -2515,8 +2545,9 @@ IF NOT EXISTS (SELECT * FROM sys.server_principals WHERE name = 'PPUsers')
     CREATE LOGIN [PPUsers] WITH PASSWORD = N'PPUsers', DEFAULT_DATABASE = [master], CHECK_EXPIRATION = OFF, CHECK_POLICY = OFF;
 ");
 
-                foreach (string dbName in dbMap.Keys)
+                foreach (var db in VidaInstallMedia.Databases)
                 {
+                    string dbName = db.Name;
                     try
                     {
                         ExecuteSqlNonQuery(conn, string.Format(@"
@@ -2912,18 +2943,19 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             }
         }
 
-        private void CopyDirectoryRecursive(string sourceDir, string targetDir)
+        private void CopyDirectoryRecursive(string sourceDir, string targetDir, HashSet<string> skip = null)
         {
             Directory.CreateDirectory(targetDir);
             foreach (string file in Directory.GetFiles(sourceDir))
             {
+                if (skip != null && skip.Contains(Path.GetFileName(file))) continue;
                 string destFile = Path.Combine(targetDir, Path.GetFileName(file));
                 File.Copy(file, destFile, true);
             }
             foreach (string subDir in Directory.GetDirectories(sourceDir))
             {
                 string destSub = Path.Combine(targetDir, Path.GetFileName(subDir));
-                CopyDirectoryRecursive(subDir, destSub);
+                CopyDirectoryRecursive(subDir, destSub, skip);
             }
         }
 
@@ -3308,7 +3340,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
         /// Extracts the original MDF/LDF pairs into VIDA\db and copies the Diagnostics client next to VidaLauncher.exe.
         /// Existing files in the target are kept (never overwritten), so OpenVIDA's own components.config.xml stays intact.
         /// </summary>
-        public void Deploy(string targetDir)
+        public void Deploy(string targetDir, HashSet<string> skip)
         {
             string dbDir = Path.Combine(targetDir, @"VIDA\db");
             string diagDir = Path.Combine(targetDir, DiagnosticsTargetDir);
@@ -3320,7 +3352,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             try
             {
                 DeleteDirectoryQuietly(stagingDir);
-                DeployDatabases(dbDir, stagingDir);
+                DeployDatabases(dbDir, stagingDir, skip);
                 DeployDiagnosticsClient(diagDir, stagingDir);
             }
             finally
@@ -3331,7 +3363,7 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
             Directory.CreateDirectory(Path.Combine(targetDir, @"VIDA\System\Log\Diagnostics"));
         }
 
-        private void DeployDatabases(string dbDir, string stagingDir)
+        private void DeployDatabases(string dbDir, string stagingDir, HashSet<string> skip)
         {
             List<string> processedContainers = new List<string>();
             List<string> expectedFiles = new List<string>();
@@ -3347,10 +3379,10 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
                 foreach (MediaDatabase d in Databases)
                 {
                     if ((d.Container ?? "") != key) continue;
-                    if (File.Exists(Path.Combine(dbDir, d.DataFile)))
+                    if (skip.Contains(d.DataFile) || File.Exists(Path.Combine(dbDir, d.DataFile)))
                     {
                         // An MDF already in the target may have been attached / modified; never pair it with a different LDF.
-                        _log("Keeping existing database files for " + d.DataFile + " (not replaced from media).");
+                        _log("Reusing database " + d.Name + " (not replaced from media).");
                         kept++;
                         continue;
                     }
