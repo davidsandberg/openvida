@@ -277,7 +277,7 @@ static partial class Program
 
                        "<h2><span class='badge'>VIDA Technical Reference</span> " + docId + "</h2>" +
 
-                       "<p style='color: #475569;'>Diagnostic specification & procedure reference for vehicle model <strong>V70 (08-) / D5204T3</strong>.</p>" +
+                       "<p style='color: #475569;'>Selected vehicle: <strong>" + System.Net.WebUtility.HtmlEncode(ActiveVehicle.Summary) + "</strong>.</p>" +
 
                        extraInfo +
 

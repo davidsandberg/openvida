@@ -92,7 +92,7 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
                 string[] existingFiles = Directory.GetFiles(dir, "readout_*.json");
                 if (existingFiles == null || existingFiles.Length == 0)
                 {
-                    ExportLatestReadout();
+                    ExportLatestReadout(Program.ActiveVehicle);
                 }
 
                 Process.Start("explorer.exe", dir);
@@ -103,7 +103,7 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
             }
         }
 
-        public static ReadoutExportResult ExportLatestReadout(string specificVin = null)
+        internal static ReadoutExportResult ExportLatestReadout(global::VehicleIdentity vehicle)
         {
             var result = new ReadoutExportResult();
             try
@@ -114,20 +114,13 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
 
                     // 1. Identify WorkshopSession
                     int sessionId = 0;
-                    string vin = specificVin;
+                    string vin = vehicle.Vin;
                     DateTime sessionStarted = DateTime.Now;
 
                     using (var cmd = conn.CreateCommand())
                     {
-                        if (string.IsNullOrEmpty(specificVin))
-                        {
-                            cmd.CommandText = "SELECT TOP 1 Id, Started, VehicleIdentifier FROM WorkshopSession ORDER BY Id DESC";
-                        }
-                        else
-                        {
-                            cmd.CommandText = "SELECT TOP 1 Id, Started, VehicleIdentifier FROM WorkshopSession WHERE VehicleIdentifier = @vin ORDER BY Id DESC";
-                            cmd.Parameters.AddWithValue("@vin", specificVin);
-                        }
+                        cmd.CommandText = "SELECT TOP 1 Id, Started FROM WorkshopSession WHERE VehicleIdentifier = @vin ORDER BY Id DESC";
+                        cmd.Parameters.AddWithValue("@vin", vin);
 
                         using (var r = cmd.ExecuteReader())
                         {
@@ -135,7 +128,6 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
                             {
                                 sessionId = Convert.ToInt32(r["Id"]);
                                 if (r["Started"] != DBNull.Value) sessionStarted = Convert.ToDateTime(r["Started"]);
-                                if (r["VehicleIdentifier"] != DBNull.Value) vin = CleanString(r["VehicleIdentifier"]);
                             }
                         }
                     }
@@ -367,7 +359,7 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
 
                     // 7. Save outputs
                     string readoutsDir = GetReadoutsDirectory();
-                    string safeVin = !string.IsNullOrEmpty(vin) ? vin : "UNKNOWN_VIN";
+                    string safeVin = vin;
                     string timestamp = readoutTime.ToString("yyyyMMdd_HHmmss");
                     string baseFilename = string.Format("readout_{0}_{1}", safeVin, timestamp);
 
@@ -388,10 +380,12 @@ namespace Vcc.Vida.DiagSwdl.UI.Diagnostics
 
                     var vehDict = new Dictionary<string, object>();
                     vehDict["vin"] = safeVin;
-                    vehDict["model"] = "Volvo V70 (08-)";
-                    vehDict["modelYear"] = "2011";
-                    vehDict["engine"] = "D5204T2";
-                    vehDict["transmission"] = "M66";
+                    vehDict["model"] = vehicle.Model;
+                    vehDict["modelYear"] = vehicle.ModelYear.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    vehDict["profileId"] = vehicle.ProfileId;
+                    vehDict["profileYear"] = vehicle.ProfileYear;
+                    vehDict["engine"] = vehicle.Engine;
+                    vehDict["transmission"] = vehicle.Transmission;
                     vehDict["chassisNo"] = chassis;
                     vehDict["factoryCode"] = factoryCode;
                     vehDict["structureWeek"] = structureWeek;

@@ -33,7 +33,8 @@ $references = @(
     'UI.dll', 'Core.dll', 'Workflow.dll', 'Util.dll', 'ValueObjects.dll',
     'DummyIsoView.dll', 'GuiComponents.dll', 'ProgressHandler.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'Microsoft.Web.WebView2.Core.dll',
-    'BizServices.Scripting.dll', 'AppServices.Scripting.dll'
+    'BizServices.Scripting.dll', 'AppServices.Scripting.dll',
+    'AppServices.VehicleAccess.dll', 'BizServices.VehicleCommProvider.dll', 'VehCom2.dll'
 ) | ForEach-Object { '/r:' + (Join-Path $diag $_) }
 $references += @(
     '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',

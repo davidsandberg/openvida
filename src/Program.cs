@@ -28,12 +28,6 @@ static partial class Program
 
     public static bool IsMockSimulation = false;
 
-    const string TargetVIN = "YV1BW5251B1189886";
-
-    const string TargetProfile = "0b00c8af84add183";
-
-    const string TargetPartnerGroup = "1002";
-
     public static string TargetCommTool
     {
         get { return CommToolManager.CurrentToolName; }
@@ -77,12 +71,13 @@ static partial class Program
     static Action _refreshVehCommStatusAction = null;
     static Control internalReadoutBtn = null;
     static object vehInfoInstance = null;
-    static object vehProfile = null;
+    static VehicleProfile vehProfile = null;
     static object diceEnumValue = null;
     static object j2534EnumValue = null;
     static Button TopBarDeviceSelectButton = null;
     static Button _topBarReadVehicleBtn = null;
     static TextBox _topBarTxtVin = null;
+    static DiagnosticMainForm _mainDiagControl = null;
     static Label _topBarLblInfo = null;
 
     static void SyncVidaCommToolSetting()
@@ -160,10 +155,10 @@ static partial class Program
             if (mgr != null)
             {
                 ConfigureAllCommTools(mgr, visited, CurrentCommToolEnumValue);
+                BindDiagnosticVehicle(mgr);
             }
             if (_cachedVehicleProfile != null)
             {
-                PopulateAllSessions(_cachedVehicleProfile);
                 RegisterScriptingContext(_cachedVehicleProfile, mgr, null);
             }
         }
@@ -390,6 +385,8 @@ static partial class Program
 
         };
 
+        InitStartupVehicle(args);
+
         Form mainForm = new Form();
 
         _mainLauncherForm = mainForm;
@@ -508,7 +505,7 @@ static partial class Program
         topBar.Controls.Add(txtVin);
 
         Label lblInfo = new Label();
-        lblInfo.Text = "|  Volvo V70 (08-), MY 2011, D5204T2  |  13 DTCs Stored  |";
+        lblInfo.Text = ActiveVehicle.Summary;
         lblInfo.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
         lblInfo.ForeColor = Color.FromArgb(60, 64, 67);
         lblInfo.AutoSize = true;
@@ -837,6 +834,7 @@ static partial class Program
         WindowLayout.WrapToolbar(topBar,
             new Control[] { btnReadVehicle, lblVin, txtVin, lblInfo, btnDevice, TopBarCarStatusLabel, btnConnect, btnReadouts, btnLogs },
             Array.ConvertAll(tabButtons, button => (Control)button));
+        lblInfo.SizeChanged += (s, e) => topBar.PerformLayout();
 
         Panel diagnosticViewport = null;
 
@@ -1207,6 +1205,7 @@ static partial class Program
             tabButton.Click += (sTab, eTab) => { diagnosticViewport.AutoScrollPosition = Point.Empty; };
 
         var diag = new DiagnosticMainForm();
+        _mainDiagControl = diag;
 
         _diagnosticsMainPanel = diag.GetType().GetField("_mainPanel", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(diag) as Panel;
 
@@ -1315,6 +1314,10 @@ static partial class Program
 
         diag.ProfileId = TargetProfile;
 
+        diag.Model = ActiveVehicle.ModelCid.ToString(CultureInfo.InvariantCulture);
+        diag.ModelYear = ActiveVehicle.ProfileYear;
+        diag.Chassis = TargetVIN.Substring(11);
+
         diagnosticViewport = WindowLayout.CreateViewport(diag, new Size(1350, 747));
         mainForm.Controls.Add(diagnosticViewport);
 
@@ -1339,9 +1342,8 @@ static partial class Program
             try { j2534EnumValue = Enum.Parse(commToolTypeEnum, "J2534"); } catch {}
         }
 
-        Type vpType = typeof(DiagApplication).Assembly.GetType("Vcc.Vida.DiagSwdl.Core.VehicleProfile");
-
-        vehProfile = Activator.CreateInstance(vpType, new object[] { TargetProfile });
+        nativeVehicle = ActiveVehicle.CreateVehicle();
+        vehProfile = new VehicleProfile(new[] { TargetProfile }, TargetProfile, nativeVehicle);
 
         _cachedVehicleProfile = vehProfile;
 
@@ -1353,12 +1355,10 @@ static partial class Program
 
         };
 
-        btnReadVehicle.Click += (s, e) =>
-
+        btnReadVehicle.Click += async (s, e) =>
         {
-
-            ExecuteVehicleReadout(diag);
-
+            if (await IdentifyVehicleBeforeReadout(mainForm) && !mainForm.IsDisposed && !diag.IsDisposed)
+                ExecuteVehicleReadout(diag);
         };
 
         // If run with /test flag, systematically switch across all tabs and capture screenshots

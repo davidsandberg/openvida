@@ -1094,7 +1094,7 @@ static partial class Program
                         // Export dual readout
                         try
                         {
-                            ReadoutExporter.ExportLatestReadout(TargetVIN);
+                            ReadoutExporter.ExportLatestReadout(ActiveVehicle);
                             logReport("[CarTest] Readout exported to readouts/ in JSON and Volvo DRO XML.");
                         }
                         catch (Exception exExp)

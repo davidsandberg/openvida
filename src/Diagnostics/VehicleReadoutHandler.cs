@@ -35,7 +35,7 @@ static partial class Program
 
                 if (mgr != null) ConfigureAllCommTools(mgr, new HashSet<object>(), CurrentCommToolEnumValue);
 
-                PopulateAllSessions(vehProfile);
+                BindDiagnosticVehicle(mgr);
 
                 // Attach WorkshopSession to the existing database session (for offline DTC viewing & diagnostics)
 
@@ -420,7 +420,7 @@ static partial class Program
                         Console.WriteLine("[Launcher] Triggering native PerformReadout()...");
 
                         mi.Invoke(vehInfoInstance, null);
-                        try { Vcc.Vida.DiagSwdl.UI.Diagnostics.ReadoutExporter.ExportLatestReadout(TargetVIN); } catch (Exception exExp) { Console.WriteLine("[Launcher] Readout auto-export notice: " + exExp.Message); }
+                        try { ReadoutExporter.ExportLatestReadout(ActiveVehicle); } catch (Exception exExp) { Console.WriteLine("[Launcher] Readout auto-export notice: " + exExp.Message); }
 
                         return;
 
@@ -439,7 +439,7 @@ static partial class Program
                     {
 
                         mi.Invoke(internalReadoutBtn, null);
-                        try { Vcc.Vida.DiagSwdl.UI.Diagnostics.ReadoutExporter.ExportLatestReadout(TargetVIN); } catch (Exception exExp) { Console.WriteLine("[Launcher] Readout auto-export notice: " + exExp.Message); }
+                        try { ReadoutExporter.ExportLatestReadout(ActiveVehicle); } catch (Exception exExp) { Console.WriteLine("[Launcher] Readout auto-export notice: " + exExp.Message); }
 
                         return;
 
