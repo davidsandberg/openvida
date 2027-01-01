@@ -229,8 +229,17 @@ static partial class Program
 
             Action<ManualIndex.Entry, string> showEntry = (entry, anchor) =>
             {
-                string id = entry.Row.HasValue ? entry.Key : (ResolveDocumentId(entry.Key, null) ?? entry.Key);
-                wbManuals.DocumentText = RenderDocumentHtml(id + anchor, null, entry.Row);
+                try
+                {
+                    string id = entry.Row.HasValue ? entry.Key : (ResolveDocumentId(entry.Key, null) ?? entry.Key);
+                    wbManuals.DocumentText = RenderDocumentHtml(id + anchor, null, entry.Row);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error("Manuals", "Unable to open service document " + entry.Key + ".", ex);
+                    wbManuals.DocumentText = "<p>Unable to open this document. Please try again.</p><p>" +
+                        System.Net.WebUtility.HtmlEncode(ex.Message) + "</p>";
+                }
             };
             tvDocs.AfterSelect += (s, e) =>
             {
@@ -250,7 +259,9 @@ static partial class Program
                 var entry = catalog.Link(CleanDocId(parts[0]));
                 if (entry == null)
                 {
-                    MessageBox.Show("No unique matching document in this profile. Use Search to review available variants.");
+                    MessageBox.Show(manualExplorerPnl.FindForm(),
+                        "No unique matching document in this profile. Use Search to review available variants.",
+                        "OpenVIDA Service Manuals", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 showEntry(entry, parts.Length == 2 ? "#" + parts[1] : "");

@@ -46,7 +46,11 @@ IF @marketProfile IS NULL
         AND p.fkVehicleModel = car.fkVehicleModel AND p.fkModelYear = car.fkModelYear
     WHERE p.fkPartnerGroup = @market AND p.FolderLevel = 3
     ORDER BY p.Id;
-IF @marketProfile IS NULL THROW 50000, 'No VIDA profile for the selected market.', 1;
+IF @marketProfile IS NULL
+BEGIN
+    RAISERROR('No VIDA profile for the selected market.', 16, 1);
+    RETURN;
+END;
 
 SET @list = @vehicle + ',' + @marketProfile;
 DECLARE @valid TABLE (id char(16) PRIMARY KEY, detail varchar(255));
@@ -57,14 +61,22 @@ JOIN BaseData.dbo.VehicleProfile v ON v.Id = a.ProfileId
 WHERE (v.ChassisNoFrom IS NULL OR v.ChassisNoFrom <= @chassis)
   AND (v.ChassisNoTo IS NULL OR v.ChassisNoTo >= @chassis);
 IF NOT EXISTS (SELECT 1 FROM @valid WHERE id = @vehicle)
-    THROW 50001, 'No applicable VIDA profile. Check vehicle and market.', 1;
+BEGIN
+    RAISERROR('No applicable VIDA profile. Check vehicle and market.', 16, 2);
+    RETURN;
+END;
 
 DECLARE @trees TABLE (id int PRIMARY KEY);
 INSERT @trees
 SELECT DISTINCT p.fkTreeItem FROM TreeItemProfile p JOIN @valid a ON a.id = p.profileId;
 
 WITH matched AS (
-    SELECT p.fkDocument, STRING_AGG(CAST(a.detail AS varchar(max)), ' / ') AS details
+    SELECT p.fkDocument,
+           STUFF((SELECT ' / ' + a2.detail
+                  FROM DocumentProfile p2 JOIN @valid a2 ON a2.id = p2.profileId
+                  WHERE p2.fkDocument = p.fkDocument AND a2.detail IS NOT NULL
+                  ORDER BY a2.id
+                  FOR XML PATH(''), TYPE).value('.', 'varchar(max)'), 1, 3, '') AS details
     FROM DocumentProfile p JOIN @valid a ON a.id = p.profileId
     GROUP BY p.fkDocument
 ), links AS (
