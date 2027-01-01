@@ -183,9 +183,10 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
 5. **EWD Extraction & Component Indexing**: Extracts `US_Eng` (if selected) and unpacks the 54-publication `*_nav.tsv` index.
 6. **Automated SQL Server Express Configuration**:
    - Starts the `MSSQL$SQLEXPRESS` service if stopped.
-   - Enables Mixed Mode Authentication (`LoginMode = 2`) and static TCP/IP port `1433`.
-   - Attaches all 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`.
-   - Creates and maps the `ASUser` and `PPUsers` logins (`db_owner`) across all 9 databases and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix.
+   - Checks the running instance's authentication mode. If Windows-only, setup requires administrator privileges and confirmation to enable mixed mode and restart SQLEXPRESS (disconnecting all clients). Login errors never trigger a restart. Elevated setup also configures TCP/IP port `1433`.
+   - Before deployment, checks SQL Server metadata (`VIEW ANY DEFINITION` required). Setup asks before reusing existing VIDA databases, skips their extraction, and stops on offline databases or conflicting installations. Choose **No** to cancel without deploying files.
+   - Attaches the 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`. Before attaching, setup grants Full Control on that folder to the SQL Server service and to the user running setup, because SQL Server opens the files as the Windows login performing the attach. If access is still denied, setup stops and names the folder. After each attach, setup verifies the actual MDF and LDF locations in SQL Server and records them in `OpenVidaDatabase.id`. Keep this file with the installation: SQL Server can rebuild a missing log outside the MDF directory.
+   - Configures the `ASUser` and `PPUsers` logins and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix. Setup verifies `ASUser` access and `db_owner` membership in every VIDA database before reporting success. A failed check identifies the affected database and prevents automatic launch.
 7. **COM, Driver & Shortcut Registration**: Registers `DummyIsoView.dll` in the **32-bit** per-user COM view (`HKCU\Software\Classes\WOW6432Node\CLSID` on 64-bit Windows) so the x86 `VidaLauncher.exe` can create the IsoView control (eliminating IsoView ActiveX / `REGDB_E_CLASSNOTREG` errors; `VidaLauncher.exe` also re-registers it at startup if the entry is missing or stale; the `Assembly` value is read from the DLL manifest), installs the 64-bit DiCE driver (if checked), and creates Desktop/Start Menu shortcuts.
 
 > **Persistent Setup Logging & Error Diagnostics (`OpenVidaSetup.log`)**  
@@ -195,12 +196,15 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
 
 ### Packing a Portable VIDA Data Archive (`pack_data.bat`)
 
+> **Check active database locations before packing.** `pack_data.bat` uses `sqlcmd` over local shared memory to verify that all nine databases are online and all active files are in this installation's `VIDA\db`. If verification fails, or if any files are outside `VIDA\db`, it stops before taking databases offline or creating an archive. Use SQL Server backup for databases whose files are elsewhere.
+
 If you already have a working OpenVIDA installation and want to package its `VIDA\` folder into a single clean archive (`OpenVIDA_Data_2014D.7z`) for backup or installing on another PC:
 
 ```cmd
 pack_data.bat "D:\Backups\OpenVIDA_Data_2014D.7z"
 ```
 - The script temporarily takes the 9 SQL Server databases `OFFLINE` so SQL Server flushes and releases all `.mdf`/`.ldf` file locks, compresses the `VIDA\` folder using `tools\7z.exe` (excluding temporary log files and excluding `wiring_diagrams` by default so `Volvo_EWD_2014D.iso` can be kept separate), and immediately brings all 9 databases back `ONLINE`.
+- If packing is interrupted or restoring a database fails, run **`pack_data.bat --recover`** from the same installation before starting another archive. Recovery does not require 7-Zip. It checks the database IDs, creation dates and file paths in `OpenVidaPack.pending` against SQL Server and restores only databases the packer took offline. It keeps unresolved records for retry. A `.current` file without a matching `.offline` record means the transition was not confirmed. Resolve that database's state manually in SQL Server before removing the lone `.current` file and retrying recovery.
 - To bundle the extracted Electronic Wiring Diagrams inside the same archive, pass `--include-ewd` as the second argument:
   ```cmd
   pack_data.bat "D:\Backups\OpenVIDA_Data_2014D_Full.7z" --include-ewd
@@ -227,7 +231,9 @@ OpenVIDA includes a built-in GUI & CLI uninstaller that cleanly stops background
   ```cmd
   OpenVidaSetup.exe --uninstall "C:\OpenVIDA" --quiet
   ```
-The uninstaller automatically terminates any running `VidaLauncher.exe` and JBoss (`java.exe`) processes, detaches any SQL Server databases mounted from `<TargetDir>\VIDA\db`, removes Desktop/Start Menu shortcuts and registry entries, and deletes `<TargetDir>`.
+  Silent uninstall (including the registered `QuietUninstallString`) returns a nonzero exit code on database verification or detach failure and writes details to `%TEMP%\OpenVidaUninstall.log`. When run from the installation directory, it waits for the database steps to succeed before handing off final folder removal to the temporary process.
+
+The uninstaller stops recognized OpenVIDA processes whose executable is inside `<TargetDir>`, detaches its VIDA databases, removes shortcuts and registry entries, and deletes `<TargetDir>`. It does not stop command shells or Java installed elsewhere; close any such processes using this installation manually. **Back up your data first.** Close other database clients and leave SQL Express running: setup stops before deleting the installation if SQL metadata cannot be checked, recorded paths no longer match, or detach fails. Rebuilt logs outside the installation are left on disk after detach.
 
 ---
 
@@ -246,6 +252,8 @@ The build script invokes the native Microsoft .NET Framework C# compiler (`csc.e
 4. **`[4/4]` Packages Payload & Compiles `OpenVidaSetup.exe`**: Bundles all OpenVIDA binaries, `7z.exe`/`7z.dll`, `DiCE\Tools\Driver_amd64`, and `assets/ewd_nav_index.zip` into an embedded payload and compiles the standalone Windows Setup Wizard ([`src/Installer/OpenVidaSetup.cs`](src/Installer/OpenVidaSetup.cs)).
 
 Alternatively, you can open and build the project in Visual Studio using [`src/OpenVida.csproj`](src/OpenVida.csproj).
+
+Run `src\Installer\tests\run_installer_tests.bat` to check database ownership, silent uninstall error handling and archive recovery without a live SQL instance or VIDA files.
 
 ### 🏷️ Releases & Version Synchronization
 
