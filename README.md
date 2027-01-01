@@ -211,11 +211,13 @@ pack_data.bat "D:\Backups\OpenVIDA_Data_2014D.7z"
 ### Launching OpenVIDA & Mock Mode
 - **Desktop / Start Menu**: Double-click the **OpenVIDA Diagnostics** shortcut (or run `VidaLauncher.exe`).
 - **Service Checker Batch Launcher**: Run `run_diagnostics.bat` to verify SQL Server responsiveness and launch `VidaLauncher.exe`.
-- **Mock Simulation Mode (Desk Testing without a Vehicle)**:
+- **Browse without a vehicle**: By default, OpenVIDA opens with a generic V70 profile. You can browse **Service Manuals**, **Parts Catalog**, and **Wiring Diagrams** without an adapter or VIN. The V70 is a placeholder, not a detected vehicle.
+- **READ VEHICLE**: Select your adapter in the top bar and click **READ VEHICLE**. OpenVIDA reads the VIN in the background and looks for a profile in the European market first, then in other installed VIDA markets if needed.
+- **Manual identification**: If automatic identification fails, choose an adapter and market, retry **Read VIN** or enter the VIN manually, then click **Use vehicle**. OpenVIDA asks for confirmation before using an approximate profile or a match from another market. Choosing **No** or **Cancel** prevents the readout.
+- **Mock Simulation Mode (Desk Testing without a Vehicle)**: Uses a test VIN and skips hardware VIN identification.
   ```cmd
   Vida.bat --mock
   ```
-- At startup, choose a diagnostic adapter and VIDA market, then read the VIN or enter it manually. VIDA's own VIN tables select the closest available vehicle profile. If the installed VIDA data does not cover the VIN's model year or vehicle equipment, OpenVIDA asks before using a clearly labelled, less-specific profile. Mock mode uses a synthetic test VIN and does not connect to a vehicle.
 
 ### Uninstalling OpenVIDA
 OpenVIDA includes a built-in GUI & CLI uninstaller that cleanly stops background services and releases database file locks before removing the installation folder:
