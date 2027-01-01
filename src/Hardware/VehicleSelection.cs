@@ -95,21 +95,36 @@ static partial class Program
         ActiveVehicle = VehicleIdentity.Generic();
     }
 
-    static bool IdentifyVehicleBeforeReadout(Form owner)
+    static async Task<bool> IdentifyVehicleBeforeReadout(Form owner)
     {
         if (IsMockSimulation) return true;
 
         var btn = _topBarReadVehicleBtn;
+        if (owner.IsDisposed || owner.Disposing || btn == null || btn.IsDisposed || !btn.Enabled) return false;
+
+        var adapter = CommToolManager.CurrentTool;
+        var previous = ActiveVehicle;
+        var disabled = new List<Control>();
+        string caption = btn.Text;
+        var cursor = Cursor.Current;
         string vin = null;
         VehicleIdentity vehicle = null;
         try
         {
-            if (btn != null && !btn.IsDisposed) { btn.Enabled = false; btn.Text = "⏳ Reading VIN..."; }
+            // Keep the adapter stable while the worker owns the VIDA connection.
+            foreach (var control in new Control[] { btn, internalReadoutBtn, TopBarDeviceSelectButton,
+                TopBarDiceConnectButton, TopBarCarStatusLabel, _activeChkMock })
+            {
+                if (control == null || control.IsDisposed || !control.Enabled) continue;
+                disabled.Add(control);
+                control.Enabled = false;
+            }
+            btn.Text = "⏳ Reading VIN...";
             Cursor.Current = Cursors.WaitCursor;
-            var readVin = CreateVinReader(CommToolManager.CurrentTool);
-            vin = readVin().Trim();
-            if (string.Equals(vin, TargetVIN, StringComparison.OrdinalIgnoreCase)) return true;
-            vehicle = VehicleIdentity.ResolveWithMarketFallback(vin, VehicleIdentity.GenericMarket);
+            var readVin = CreateVinReader(adapter);
+            vin = (await Task.Run(readVin)).Trim();
+            vehicle = string.Equals(vin, previous.Vin, StringComparison.OrdinalIgnoreCase)
+                ? previous : VehicleIdentity.ResolveWithMarketFallback(vin, VehicleIdentity.GenericMarket);
         }
         catch (Exception ex)
         {
@@ -117,15 +132,20 @@ static partial class Program
         }
         finally
         {
-            Cursor.Current = Cursors.Default;
-            if (btn != null && !btn.IsDisposed)
-            {
-                btn.Enabled = true;
-                btn.Text = "⚡ READ VEHICLE (" + (CommToolManager.IsCurrentToolDice ? "DiCE" : "J2534") + " OBD-II)";
-            }
+            Cursor.Current = cursor;
+            if (!btn.IsDisposed && !btn.Disposing) btn.Text = caption;
+            foreach (var control in disabled)
+                if (!control.IsDisposed && !control.Disposing) control.Enabled = true;
         }
 
-        var previous = ActiveVehicle;
+        if (owner.IsDisposed || owner.Disposing || btn.IsDisposed) return false;
+        if (IsMockSimulation || adapter != CommToolManager.CurrentTool)
+        {
+            Logger.Warn("Vehicle", "Adapter or simulation mode changed during identification. Readout cancelled.");
+            return false;
+        }
+        if (vehicle == previous) return true;
+
         try
         {
             if (vehicle == null)
@@ -255,8 +275,13 @@ static partial class Program
                 {
                     var vehicle = VehicleIdentity.ResolveWithMarketFallback(vin.Text, (int)market.SelectedValue);
                     if (!ConfirmVehicleProfile(form, vehicle)) return;
-                    if (adapter.SelectedItem != CommToolManager.CurrentTool)
-                        CommToolManager.SelectTool((CommToolItem)adapter.SelectedItem);
+                    var selected = (CommToolItem)adapter.SelectedItem;
+                    if (selected == null) { status.Text = "Select a diagnostic adapter."; return; }
+                    if (selected != CommToolManager.CurrentTool)
+                    {
+                        SwitchDiagnosticAdapter(selected);
+                        if (selected != CommToolManager.CurrentTool) return;
+                    }
                     result = vehicle;
                     form.DialogResult = DialogResult.OK;
                 }

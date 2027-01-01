@@ -1355,13 +1355,10 @@ static partial class Program
 
         };
 
-        btnReadVehicle.Click += (s, e) =>
-
+        btnReadVehicle.Click += async (s, e) =>
         {
-
-            if (IdentifyVehicleBeforeReadout(mainForm))
+            if (await IdentifyVehicleBeforeReadout(mainForm) && !mainForm.IsDisposed && !diag.IsDisposed)
                 ExecuteVehicleReadout(diag);
-
         };
 
         // If run with /test flag, systematically switch across all tabs and capture screenshots
