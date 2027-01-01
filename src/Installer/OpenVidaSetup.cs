@@ -1733,7 +1733,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                         _lblFinishSummary.Text = string.Format(
                             "• Target Directory: {0}\r\n" +
                             "• Setup Log File: {1}\r\n" +
-                            "• VIDA 2014D Core & 9 SQL Databases: Installed & Attached to SQLEXPRESS\r\n" +
+                            "• VIDA 2014D: ASUser access verified for all 9 databases on SQLEXPRESS\r\n" +
                             "• Electronic Wiring Diagrams (EWD): {2}\r\n" +
                             "• IsoView ActiveX Replacement (DummyIsoView COM): Registered\r\n" +
                             "• Volvo DiCE 64-bit Driver & J2534 Interface: {3}\r\n" +
@@ -2600,12 +2600,13 @@ IF EXISTS (SELECT * FROM sys.database_principals WHERE name = 'ASUser')
     ALTER USER [ASUser] WITH LOGIN = [ASUser];
 ELSE
     CREATE USER [ASUser] FOR LOGIN [ASUser];
-EXEC sp_addrolemember N'db_owner', N'ASUser';
+IF IS_ROLEMEMBER(N'db_owner', N'ASUser') = 0
+    EXEC sp_addrolemember N'db_owner', N'ASUser';
 ", dbName));
                     }
-                    catch (Exception exUsr)
+                    catch (SqlException exUsr)
                     {
-                        AppendLog("Note mapping ASUser on " + dbName + ": " + exUsr.Message);
+                        throw new InvalidOperationException("Could not configure ASUser on [" + dbName + "]: " + exUsr.Message, exUsr);
                     }
                 }
 
@@ -2616,6 +2617,37 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
                     AppendLog("Verified DiagSwdlSession.dbo.Dtc schema compatibility fix.");
                 }
                 catch { }
+
+            }
+            VerifySqlAuthentication();
+            AppendLog("SQL authentication verified: [ASUser] can access all 9 VIDA databases.");
+        }
+
+        private static void VerifySqlAuthentication()
+        {
+            string database = "master";
+            try
+            {
+                using (SqlConnection test = new SqlConnection(@"Server=localhost\SQLEXPRESS;Database=master;User ID=ASUser;Password=GunnarS3g3;Connection Timeout=8"))
+                {
+                    test.Open();
+                    foreach (var db in VidaInstallMedia.Databases)
+                    {
+                        database = db.Name;
+                        test.ChangeDatabase(database);
+                        using (SqlCommand cmd = test.CreateCommand())
+                        {
+                            cmd.CommandText = "SELECT IS_MEMBER(N'db_owner')";
+                            if (!object.Equals(cmd.ExecuteScalar(), 1))
+                                throw new InvalidOperationException("ASUser is not a db_owner of [" + database + "].");
+                        }
+                    }
+                }
+            }
+            catch (SqlException ex)
+            {
+                throw new InvalidOperationException("ASUser could not access [" + database + "] (SQL error " +
+                    ex.Number + "): " + ex.Message, ex);
             }
         }
 
