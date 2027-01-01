@@ -1359,10 +1359,8 @@ static partial class Program
 
         {
 
-            // Identification is folded into READ VEHICLE: the VIN is read from the
-            // connected car first and its profile is applied in place before readout.
-            IdentifyVehicleBeforeReadout(mainForm);
-            ExecuteVehicleReadout(diag);
+            if (IdentifyVehicleBeforeReadout(mainForm))
+                ExecuteVehicleReadout(diag);
 
         };
 
