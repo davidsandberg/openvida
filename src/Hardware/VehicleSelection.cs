@@ -97,6 +97,8 @@ static partial class Program
 
     static bool IdentifyVehicleBeforeReadout(Form owner)
     {
+        if (IsMockSimulation) return true;
+
         var btn = _topBarReadVehicleBtn;
         string vin = null;
         VehicleIdentity vehicle = null;
