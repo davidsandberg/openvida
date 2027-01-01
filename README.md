@@ -19,10 +19,10 @@
 
 <p align="center">
   <a href="https://github.com/davidsandberg/openvida/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v0.1.6-blue.svg" alt="Latest Release" />
+    <img src="https://img.shields.io/badge/Release-v0.2.0-blue.svg" alt="Latest Release" />
   </a>
-  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.1.6/OpenVidaSetup.exe">
-    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.1.6)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
+  <a href="https://github.com/davidsandberg/openvida/releases/download/v0.2.0/OpenVidaSetup.exe">
+    <img src="https://img.shields.io/badge/Download-OpenVidaSetup.exe%20(v0.2.0)-success.svg?logo=windows" alt="Download OpenVidaSetup.exe" />
   </a>
 </p>
 
@@ -557,6 +557,7 @@ openvida/
 - [x] **Network & Vehicle Comm Diagram Rendering Fixes (v0.1.4)**: In-process `DummyIsoView` COM registration (beating legacy ITEDO IsoView 4 `HKLM` MSI descriptors), automatic startup extraction of all 99 `navimage\*.cgm` diagrams from `imagerepository`, and 32-bit IEEE float CGM coordinate parsing (`VDC TYPE = 1`).
 - [x] **Fault Trace & Extended View High-DPI Layout Fixes (v0.1.5)**: Constrained Fault Trace `Related CSC` panel width with word-wrapping & tooltips, and dynamically measured DPI-scaled `ComputedDtcPropertiesControl` bounds with an `AutoScroll` host in `VIEW INFORMATION` (`DtcExtendedViewDialog`) so status icons and the `Mileage` column are never clipped.
 - [x] **Laptop-Screen Layout, Scrollable Dialogs & MCP VIN Decoder Fixes (v0.1.6)**: Wrapped top navigation/action bars, constrained windows and dialogs to monitor working areas with scrollable viewports for `1366×728` and high-DPI laptop screens (`WindowLayout`, `--no-ipc`, `test-layout.ps1`), and fixed MCP `decode_vin` Volvo model and model-year decoding.
+- [x] **Dynamic VIN & Vehicle Profile Resolution (v0.2.0)**: Removed the hardcoded V70 MY2011 profile; OpenVIDA now opens in non-blocking browse mode, reads the connected car's VIN asynchronously on **READ VEHICLE**, resolves vehicle profiles dynamically from VIDA's `BaseData` VIN tables with automatic cross-market fallback (including North American VINs), supports manual VIN entry and `/vin:` / `/market:` startup flags, swaps vehicle sessions in place without restarting, and updates the top bar, readout exports, Parts Catalog, Wiring Diagrams, and MCP IPC metadata.
 - [ ] **Service Reset & Adaptations**: SRI reset, Battery Monitoring Sensor (BMS) reset, transmission adaptation counters.
 
 ---
