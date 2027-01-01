@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using OpenVidaInstaller;
 
@@ -53,6 +54,10 @@ static class InstallerTests
 
     static void Main()
     {
+        var failure = new ProcessStartInfo("cmd.exe", "/d /c exit /b 23") { UseShellExecute = false, CreateNoWindow = true };
+        if (Program.RunQuietRunner(failure) != 23)
+            throw new Exception("Silent uninstall must return the runner's error before cleanup.");
+
         string target = Path.Combine(Path.GetTempPath(), "OpenVidaTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(target);
         try { CheckAttachments(target); }

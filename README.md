@@ -227,6 +227,8 @@ OpenVIDA includes a built-in GUI & CLI uninstaller that cleanly stops background
   ```cmd
   OpenVidaSetup.exe --uninstall "C:\OpenVIDA" --quiet
   ```
+  Silent uninstall (including the registered `QuietUninstallString`) returns a nonzero exit code on database verification or detach failure and writes details to `%TEMP%\OpenVidaUninstall.log`. When run from the installation directory, it waits for the database steps to succeed before handing off final folder removal to the temporary process.
+
 The uninstaller stops the application, detaches its VIDA databases, removes shortcuts and registry entries, and deletes `<TargetDir>`. **Back up your data first.** Close other database clients and leave SQL Express running: setup stops before deleting the installation if SQL metadata cannot be checked, recorded paths no longer match, or detach fails. Rebuilt logs outside the installation are left on disk after detach.
 
 ---

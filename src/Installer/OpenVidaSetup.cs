@@ -21,6 +21,8 @@ namespace OpenVidaInstaller
     static class Program
     {
         public static bool TestUiMode = false;
+        private const string UninstallParent = "OPENVIDA_UNINSTALL_PARENT";
+        private const string CleanupReady = @"Local\OpenVidaUninstallReady-";
 
         [DllImport("shell32.dll", SetLastError = true)]
         private static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
@@ -74,11 +76,50 @@ namespace OpenVidaInstaller
                 {
                     uninstallTarget = uninstallTarget.Trim('"', '\'').TrimEnd('\\');
                 }
-                RunUninstallFlow(uninstallTarget, fromTemp, quietUninstall);
+                try { RunUninstallFlow(uninstallTarget, fromTemp, quietUninstall); }
+                catch (Exception ex)
+                {
+                    Environment.ExitCode = 1;
+                    if (quietUninstall)
+                        File.WriteAllText(Path.Combine(Path.GetTempPath(), "OpenVidaUninstall.log"), ex.ToString());
+                    else
+                        MessageBox.Show(ex.Message, "OpenVIDA Uninstaller", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
                 return;
             }
 
             Application.Run(new SetupWizardForm());
+        }
+
+        private static void StartUninstallRunner(string currentExe, string targetDir, bool quiet)
+        {
+            string tempExe = Path.Combine(Path.GetTempPath(), "OpenVidaUninstall_Runner.exe");
+            File.Copy(currentExe, tempExe, true);
+            var start = new ProcessStartInfo(tempExe, "--uninstall-from-temp \"" + targetDir + "\"" + (quiet ? " --quiet" : ""))
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetTempPath()
+            };
+            if (quiet) Environment.ExitCode = RunQuietRunner(start);
+            else Process.Start(start).Dispose();
+        }
+
+        internal static int RunQuietRunner(ProcessStartInfo start)
+        {
+            // Wait for SQL failure or the handoff to file cleanup, not for deletion of our own executable.
+            string parent = Process.GetCurrentProcess().Id.ToString();
+            start.EnvironmentVariables[UninstallParent] = parent;
+            bool created;
+            using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset, CleanupReady + parent, out created))
+            {
+                if (!created) throw new InvalidOperationException("Uninstall handoff is already in use.");
+                using (var runner = Process.Start(start))
+                {
+                    while (!ready.WaitOne(100))
+                        if (runner.HasExited) return runner.ExitCode;
+                    return 0;
+                }
+            }
         }
 
         private static void RunUninstallFlow(string targetDir, bool fromTemp, bool quiet)
@@ -94,7 +135,7 @@ namespace OpenVidaInstaller
             }
             catch { }
 
-            if (fromTemp)
+            if (fromTemp && !quiet)
             {
                 Thread.Sleep(800);
             }
@@ -128,11 +169,9 @@ namespace OpenVidaInstaller
             // Safety guard: never allow uninstalling the developer git repository if someone accidentally passes it
             if (Directory.Exists(Path.Combine(targetDir, ".git")) || Directory.Exists(Path.Combine(targetDir, "src")))
             {
-                MessageBox.Show(
-                    "Refusing to run uninstaller on source code repository directory:\r\n" + targetDir,
-                    "OpenVIDA Uninstaller — Safety Guard",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
+                string message = "Refusing to run uninstaller on source code repository directory:\r\n" + targetDir;
+                if (quiet) throw new InvalidOperationException(message);
+                MessageBox.Show(message, "OpenVIDA Uninstaller — Safety Guard", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -153,40 +192,33 @@ namespace OpenVidaInstaller
             string currentExe = Path.GetFullPath(Application.ExecutablePath);
             if (!fromTemp && currentExe.StartsWith(targetDir + "\\", StringComparison.OrdinalIgnoreCase))
             {
-                try
-                {
-                    string tempExe = Path.Combine(Path.GetTempPath(), "OpenVidaUninstall_Runner.exe");
-                    File.Copy(currentExe, tempExe, true);
-                    string qArg = quiet ? " --quiet" : "";
-                    ProcessStartInfo psiRunner = new ProcessStartInfo(tempExe, string.Format("--uninstall-from-temp \"{0}\"{1}", targetDir, qArg))
-                    {
-                        UseShellExecute = false,
-                        WorkingDirectory = Path.GetTempPath()
-                    };
-                    Process.Start(psiRunner);
-                    Environment.Exit(0);
-                    return;
-                }
-                catch { }
+                StartUninstallRunner(currentExe, targetDir, quiet);
+                return;
             }
 
-            if (!quiet)
+            if (quiet)
             {
-                DialogResult dr = MessageBox.Show(
-                    "Are you sure you want to completely uninstall OpenVIDA Diagnostics from:\r\n\r\n" +
-                    "    " + targetDir + "\r\n\r\n" +
-                    "This will:\r\n" +
-                    "  • Stop any running OpenVIDA & JBoss background processes\r\n" +
-                    "  • Detach the VIDA databases attached by this installation\r\n" +
-                    "  • Remove Desktop & Start Menu shortcuts and registry entries\r\n" +
-                    "  • Permanently delete " + targetDir + " and all extracted files",
-                    "Uninstall OpenVIDA Diagnostics",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Question,
-                    MessageBoxDefaultButton.Button2);
-                if (dr != DialogResult.Yes)
-                    return;
+                int parentId = 0;
+                if (fromTemp && (!int.TryParse(Environment.GetEnvironmentVariable(UninstallParent), out parentId) || parentId <= 0))
+                    throw new InvalidOperationException("Missing uninstall parent process.");
+                PerformUninstallSteps(targetDir, delegate { }, parentId);
+                return;
             }
+
+            DialogResult dr = MessageBox.Show(
+                "Are you sure you want to completely uninstall OpenVIDA Diagnostics from:\r\n\r\n" +
+                "    " + targetDir + "\r\n\r\n" +
+                "This will:\r\n" +
+                "  • Stop any running OpenVIDA & JBoss background processes\r\n" +
+                "  • Detach the VIDA databases attached by this installation\r\n" +
+                "  • Remove Desktop & Start Menu shortcuts and registry entries\r\n" +
+                "  • Permanently delete " + targetDir + " and all extracted files",
+                "Uninstall OpenVIDA Diagnostics",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2);
+            if (dr != DialogResult.Yes)
+                return;
 
             using (Form progressForm = new Form())
             {
@@ -262,44 +294,29 @@ namespace OpenVidaInstaller
                     });
                 };
 
-                if (quiet)
+                progressForm.ShowDialog();
+                if (uninstallError != null)
                 {
-                    try { PerformUninstallSteps(targetDir, (m) => { }); }
-                    catch (Exception ex)
-                    {
-                        Environment.ExitCode = 1;
-                        File.WriteAllText(Path.Combine(Path.GetTempPath(), "OpenVidaUninstall.log"), ex.ToString());
-                    }
+                    MessageBox.Show(
+                        "Uninstall encountered an issue:\r\n" + uninstallError,
+                        "OpenVIDA Uninstaller",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
                 }
                 else
                 {
-                    progressForm.ShowDialog();
-                }
-
-                if (!quiet)
-                {
-                    if (uninstallError != null)
-                    {
-                        MessageBox.Show(
-                            "Uninstall encountered an issue:\r\n" + uninstallError,
-                            "OpenVIDA Uninstaller",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Warning);
-                    }
-                    else
-                    {
-                        MessageBox.Show(
-                            "OpenVIDA Diagnostics has been completely uninstalled from:\r\n" + targetDir,
-                            "Uninstall Complete",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information);
-                    }
+                    MessageBox.Show(
+                        "OpenVIDA Diagnostics has been completely uninstalled from:\r\n" + targetDir,
+                        "Uninstall Complete",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
                 }
             }
         }
 
-        private static void PerformUninstallSteps(string targetDir, Action<string> log)
+        private static void PerformUninstallSteps(string targetDir, Action<string> log, int parentId = 0)
         {
+            var manifest = new DatabaseManifest(targetDir);
             // 1. Stop VidaLauncher, VidaMcp, and JBoss java.exe/cmd.exe running from targetDir
             log("Step 1/4: Stopping OpenVIDA and JBoss background processes...");
             try
@@ -308,7 +325,7 @@ namespace OpenVidaInstaller
                 {
                     try
                     {
-                        if (p.Id == Process.GetCurrentProcess().Id) continue;
+                        if (p.Id == Process.GetCurrentProcess().Id || p.Id == parentId) continue;
                         string pName = p.ProcessName;
                         if (string.Equals(pName, "VidaLauncher", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(pName, "VidaMcp", StringComparison.OrdinalIgnoreCase) ||
@@ -360,7 +377,7 @@ namespace OpenVidaInstaller
             catch { }
 
             log("Step 2/4: Checking database ownership before removing files...");
-            InstalledDatabase.Uninstall(targetDir, log);
+            InstalledDatabase.Uninstall(targetDir, manifest, log);
 
             // 3. Remove Desktop & Start Menu shortcuts and Registry entries
             log("Step 3/4: Removing shortcuts and registry entries...");
@@ -391,6 +408,15 @@ namespace OpenVidaInstaller
             catch { }
 
             // 4. Delete targetDir (with retry loop while OS releases handles)
+            if (parentId != 0)
+            {
+                using (var parent = Process.GetProcessById(parentId))
+                using (var ready = EventWaitHandle.OpenExisting(CleanupReady + parentId))
+                {
+                    ready.Set();
+                    parent.WaitForExit(5000);
+                }
+            }
             log("Step 4/4: Removing directory " + targetDir + " and all files...");
             try
             {
@@ -614,9 +640,8 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             return reuse;
         }
 
-        internal static void Uninstall(string target, Action<string> log)
+        internal static void Uninstall(string target, DatabaseManifest manifest, Action<string> log)
         {
-            var manifest = new DatabaseManifest(target);
             using (var conn = new SqlConnection(Master))
             {
                 conn.Open();
