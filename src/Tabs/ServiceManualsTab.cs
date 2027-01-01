@@ -21,6 +21,7 @@ static partial class Program
 {
     static bool _manualsTabConfigured = false;
     public static Action<string> _navigateToManualFgAction = null;
+    static Action _refreshManuals;
     static WebBrowser _wbRefDocCsc = null;
     static Label _lblRefDocTitleCsc = null;
     static WebBrowser _wbRefDocDtc = null;
@@ -223,169 +224,101 @@ static partial class Program
                 _manualExplorerPnl.Visible = false;
             }
 
-            Action<string> loadManualDoc = (docId) =>
+            ManualIndex catalog = null;
+            string scope = null;
+
+            Action<ManualIndex.Entry, string> showEntry = (entry, anchor) =>
             {
-                if (string.IsNullOrEmpty(docId)) return;
                 try
                 {
-                    string resolved = ResolveDocumentId(docId, null) ?? docId;
-                    string html = RenderDocumentHtml(resolved, null);
-                    wbManuals.DocumentText = html;
+                    string id = entry.Row.HasValue ? entry.Key : (ResolveDocumentId(entry.Key, null) ?? entry.Key);
+                    wbManuals.DocumentText = RenderDocumentHtml(id + anchor, null, entry.Row);
                 }
-                catch (Exception exDoc)
+                catch (Exception ex)
                 {
-                    wbManuals.DocumentText = "<html><body><h3>Error loading document:</h3><p>" + exDoc.Message + "</p></body></html>";
+                    Logger.Error("Manuals", "Unable to open service document " + entry.Key + ".", ex);
+                    wbManuals.DocumentText = "<p>Unable to open this document. Please try again.</p><p>" +
+                        System.Net.WebUtility.HtmlEncode(ex.Message) + "</p>";
                 }
             };
-
             tvDocs.AfterSelect += (s, e) =>
             {
-                if (e.Node != null && e.Node.Tag != null)
+                var entry = e.Node.Tag as ManualIndex.Entry;
+                if (entry != null) showEntry(entry, "");
+            };
+            Action<string> loadManualDoc = id =>
+            {
+                if (string.IsNullOrEmpty(id)) return;
+                if (catalog == null) return;
+                if (!catalog.Filtered)
                 {
-                    loadManualDoc(e.Node.Tag.ToString());
+                    showEntry(new ManualIndex.Entry { Key = id }, "");
+                    return;
                 }
+                string[] parts = id.Split(new[] { '#' }, 2);
+                var entry = catalog.Link(CleanDocId(parts[0]));
+                if (entry == null)
+                {
+                    MessageBox.Show(manualExplorerPnl.FindForm(),
+                        "No unique matching document in this profile. Use Search to review available variants.",
+                        "OpenVIDA Service Manuals", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                showEntry(entry, parts.Length == 2 ? "#" + parts[1] : "");
             };
 
-            tvDocs.NodeMouseDoubleClick += (s, e) =>
+            // Page the result set instead of dropping everything after the first 300 documents.
+            var footer = new Panel { Dock = DockStyle.Bottom, Height = 32 };
+            var prev = new Button { Text = "Previous", Dock = DockStyle.Left, Width = 75 };
+            var next = new Button { Text = "Next", Dock = DockStyle.Right, Width = 65 };
+            var counter = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter };
+            footer.Controls.AddRange(new Control[] { counter, prev, next });
+            splitManualNav.Panel2.Controls.Add(footer);
+            tvDocs.BringToFront();
+            List<ManualIndex.Entry> results = new List<ManualIndex.Entry>();
+            int start = 0;
+            const int batch = 100;
+            Action page = () =>
             {
-                if (e.Node != null && e.Node.Tag != null)
-                {
-                    string docId = e.Node.Tag.ToString();
-                    loadManualDoc(docId);
-                }
-            };
-
-            // Query documents for a function group
-            Action<string, string> loadDocsForGroup = (fgCode, fgTitle) =>
-            {
+                int end = Math.Min(start + batch, results.Count);
                 tvDocs.BeginUpdate();
-                tvDocs.Nodes.Clear();
-                lblDocsTitle.Text = string.Format("Documents for {0} - {1}", fgCode, fgTitle);
-                lblStatus.Text = "Loading documents...";
-
                 try
                 {
-                    using (var conn = new System.Data.SqlClient.SqlConnection("Server=localhost\\SQLEXPRESS;Database=servicerep_en-US;Integrated Security=True"))
+                    tvDocs.Nodes.Clear();
+                    for (int n = start; n < end; n++)
                     {
-                        conn.Open();
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            string sql = "SELECT TOP 300 t.chronicleId, t.title, t.vccNumber, t.version, t.functionGroup1, t.functionGroup2, t.functionGroup3 " +
-                                         "FROM TreeItem t " +
-                                         "WHERE t.title != '' AND t.chronicleId IS NOT NULL AND t.chronicleId != '' ";
-
-                            if (fgCode.Length == 1)
-                            {
-                                sql += "AND t.functionGroup1 = @fg ";
-                                cmd.Parameters.AddWithValue("@fg", fgCode);
-                            }
-                            else if (fgCode.Length == 2)
-                            {
-                                sql += "AND t.functionGroup2 = @fg ";
-                                cmd.Parameters.AddWithValue("@fg", fgCode);
-                            }
-                            else
-                            {
-                                sql += "AND (t.functionGroup3 = @fg OR (t.functionGroup2 = @fg2 AND (t.functionGroup3 IS NULL OR t.functionGroup3 = ''))) ";
-                                cmd.Parameters.AddWithValue("@fg", fgCode);
-                                cmd.Parameters.AddWithValue("@fg2", fgCode.Substring(0, 2));
-                            }
-                            sql += "ORDER BY t.title ASC";
-                            cmd.CommandText = sql;
-
-                            int count = 0;
-                            using (var r = cmd.ExecuteReader())
-                            {
-                                while (r.Read())
-                                {
-                                    string cid = r["chronicleId"].ToString();
-                                    string title = r["title"].ToString();
-                                    string vcc = r["vccNumber"] != DBNull.Value ? r["vccNumber"].ToString() : "";
-                                    string ver = r["version"] != DBNull.Value ? r["version"].ToString() : "";
-
-                                    string label = title;
-                                    if (!string.IsNullOrEmpty(vcc)) label += " [" + vcc + "]";
-
-                                    TreeNode docNode = new TreeNode(label);
-                                    docNode.Tag = cid;
-                                    tvDocs.Nodes.Add(docNode);
-                                    count++;
-                                }
-                            }
-                            lblStatus.Text = string.Format("{0} documents available for {1}", count, fgTitle);
-                        }
+                        var row = results[n];
+                        var node = tvDocs.Nodes.Add(row.Caption);
+                        node.Tag = row;
+                        node.ToolTipText = row.Group + " " + row.Category + "\r\n" + row.Parent + "\r\n" + row.Detail;
                     }
                 }
-                catch (Exception exLd) { lblStatus.Text = "Load error: " + exLd.Message; }
-                tvDocs.EndUpdate();
-
-                if (tvDocs.Nodes.Count > 0)
-                {
-                    tvDocs.SelectedNode = tvDocs.Nodes[0];
-                }
-                else
-                {
-                    wbManuals.DocumentText = "<html><body style='font-family:Segoe UI;padding:24px;color:#64748b;text-align:center;'><h3>No documents in this specific sub-group</h3><p>Try selecting the parent function group above or use global search.</p></body></html>";
-                }
+                finally { tvDocs.EndUpdate(); }
+                prev.Enabled = start > 0;
+                next.Enabled = end < results.Count;
+                footer.Visible = results.Count > batch;
+                counter.Text = (start + 1) + "-" + end + " of " + results.Count;
+                lblStatus.Text = results.Count + " documents / " + scope;
+                if (tvDocs.Nodes.Count > 0) tvDocs.SelectedNode = tvDocs.Nodes[0];
+                else wbManuals.DocumentText = "<p>No matching documents.</p>";
             };
-
-            // Global search
-            Action<string> doSearchManuals = (term) =>
+            prev.Click += delegate { start -= batch; page(); };
+            next.Click += delegate { start += batch; page(); };
+            Action<string, string> loadDocsForGroup = (code, title) =>
             {
-                if (string.IsNullOrEmpty(term)) return;
-                tvDocs.BeginUpdate();
-                tvDocs.Nodes.Clear();
-                lblDocsTitle.Text = string.Format("Search Results for '{0}'", term);
-                lblStatus.Text = "Searching...";
-
-                try
-                {
-                    using (var conn = new System.Data.SqlClient.SqlConnection("Server=localhost\\SQLEXPRESS;Database=servicerep_en-US;Integrated Security=True"))
-                    {
-                        conn.Open();
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.CommandText = "SELECT TOP 300 t.chronicleId, t.title, t.vccNumber, t.version, t.functionGroup1, t.functionGroup2, t.functionGroup3 " +
-                                              "FROM TreeItem t " +
-                                              "WHERE t.title != '' AND t.chronicleId IS NOT NULL AND t.chronicleId != '' " +
-                                              "AND (t.title LIKE @term OR t.vccNumber LIKE @term OR t.chronicleId LIKE @term) " +
-                                              "ORDER BY t.functionGroup1, t.functionGroup2, t.title";
-                            cmd.Parameters.AddWithValue("@term", "%" + term.Trim() + "%");
-
-                            int count = 0;
-                            using (var r = cmd.ExecuteReader())
-                            {
-                                while (r.Read())
-                                {
-                                    string cid = r["chronicleId"].ToString();
-                                    string title = r["title"].ToString();
-                                    string vcc = r["vccNumber"] != DBNull.Value ? r["vccNumber"].ToString() : "";
-                                    string fg1 = r["functionGroup1"] != DBNull.Value ? r["functionGroup1"].ToString() : "";
-                                    string fg2 = r["functionGroup2"] != DBNull.Value ? r["functionGroup2"].ToString() : "";
-                                    string fg3 = r["functionGroup3"] != DBNull.Value ? r["functionGroup3"].ToString() : "";
-
-                                    string fgDisplay = !string.IsNullOrEmpty(fg3) ? fg3 : (!string.IsNullOrEmpty(fg2) ? fg2 : fg1);
-                                    string label = title;
-                                    if (!string.IsNullOrEmpty(fgDisplay)) label = "[" + fgDisplay + "] " + label;
-                                    if (!string.IsNullOrEmpty(vcc)) label += " (" + vcc + ")";
-
-                                    TreeNode docNode = new TreeNode(label);
-                                    docNode.Tag = cid;
-                                    tvDocs.Nodes.Add(docNode);
-                                    count++;
-                                }
-                            }
-                            lblStatus.Text = string.Format("Found {0} matching documents", count);
-                        }
-                    }
-                }
-                catch (Exception exSrch) { lblStatus.Text = "Search error: " + exSrch.Message; }
-                tvDocs.EndUpdate();
-
-                if (tvDocs.Nodes.Count > 0)
-                {
-                    tvDocs.SelectedNode = tvDocs.Nodes[0];
-                }
+                if (catalog == null) return;
+                lblDocsTitle.Text = title;
+                results = catalog.Find(code, null);
+                start = 0;
+                page();
+            };
+            Action<string> doSearchManuals = term =>
+            {
+                if (catalog == null || string.IsNullOrWhiteSpace(term)) return;
+                lblDocsTitle.Text = "Search results for " + term.Trim();
+                results = catalog.Find(null, term);
+                start = 0;
+                page();
             };
 
             btnSearch.Click += (s, e) => doSearchManuals(txtSearch.Text);
@@ -419,26 +352,7 @@ static partial class Program
                     {
                         conn.Open();
 
-                        // 1. Get active function groups from TreeItem
-                        HashSet<string> activeFgs = new HashSet<string>();
-                        using (var cmd = conn.CreateCommand())
-                        {
-                            cmd.CommandText = "SELECT DISTINCT functionGroup1, functionGroup2, functionGroup3 FROM TreeItem WHERE chronicleId IS NOT NULL AND chronicleId != ''";
-                            using (var r = cmd.ExecuteReader())
-                            {
-                                while (r.Read())
-                                {
-                                    string f1 = r.IsDBNull(0) ? "" : r.GetString(0).Trim();
-                                    string f2 = r.IsDBNull(1) ? "" : r.GetString(1).Trim();
-                                    string f3 = r.IsDBNull(2) ? "" : r.GetString(2).Trim();
-                                    if (f1.Length > 0) activeFgs.Add(f1);
-                                    if (f2.Length > 0) { activeFgs.Add(f2); activeFgs.Add(f2.Substring(0, 1)); }
-                                    if (f3.Length > 0) { activeFgs.Add(f3); activeFgs.Add(f3.Substring(0, 2)); activeFgs.Add(f3.Substring(0, 1)); }
-                                }
-                            }
-                        }
-
-                        // 2. Fetch all titles from FunctionGroupText
+                        // Keep only groups that contain matching documents or descendants.
                         using (var cmd = conn.CreateCommand())
                         {
                             cmd.CommandText = "SELECT functionGroup, title FROM FunctionGroupText ORDER BY functionGroup";
@@ -447,6 +361,7 @@ static partial class Program
                                 while (r.Read())
                                 {
                                     string fg = r.GetString(0).Trim();
+                                    if (!catalog.Groups.Contains(fg)) continue;
                                     string title = r.GetString(1).Trim();
                                     fgTitles[fg] = title;
                                     sortedKeys.Add(fg);
@@ -454,7 +369,7 @@ static partial class Program
                             }
                         }
 
-                        // 3. Build tree
+                        // Build tree
                         Dictionary<string, TreeNode> nodeMap = new Dictionary<string, TreeNode>();
                         foreach (string fg in sortedKeys)
                         {
@@ -491,8 +406,7 @@ static partial class Program
                         }
                     }
                 }
-                catch (Exception exTree) { Console.WriteLine("[Launcher] Load FG tree error: " + exTree.Message); }
-                tvGroups.EndUpdate();
+                finally { tvGroups.EndUpdate(); }
             };
 
             tvGroups.AfterSelect += (s, e) =>
@@ -525,13 +439,14 @@ static partial class Program
 
                     if (match == null && targetFg.Length > 2)
                     {
-                        string pfx2 = targetFg.Substring(0, 2);
+                        targetFg = targetFg.Substring(0, 2);
                         searchNodes(tvGroups.Nodes);
                     }
 
                     if (match != null)
                     {
-                        tvGroups.SelectedNode = match;
+                        if (tvGroups.SelectedNode == match) loadDocsForGroup(targetFg, match.Text);
+                        else tvGroups.SelectedNode = match;
                         match.EnsureVisible();
                     }
                     else
@@ -557,17 +472,59 @@ static partial class Program
                 catch {}
             };
 
-            LoadFunctionGroupTree();
-            // Select Group 2 by default
-            foreach (TreeNode n in tvGroups.Nodes)
+            // Discard the previous vehicle immediately, but defer SQL while the tab is hidden.
+            bool pending = true;
+            Action reload = delegate
             {
-                if (n.Tag != null && n.Tag.ToString() == "2")
+                if (!pending || !manualExplorerPnl.Visible) return;
+                pending = false;
+                try
                 {
-                    n.Expand();
-                    tvGroups.SelectedNode = n;
-                    break;
+                    var car = ActiveVehicle;
+                    bool generic = car == null || car.IsGeneric;
+                    if (!generic && string.IsNullOrEmpty(car.ProfileId))
+                        throw new InvalidOperationException("Missing vehicle profile.");
+                    catalog = generic ? new ManualIndex(null, null, null)
+                                      : new ManualIndex(car.ProfileId, TargetPartnerGroup, car.Vin);
+                    scope = generic ? "All vehicles" : car.Model + " " + car.ProfileYear +
+                        (car.Warning == null ? "" : " (approximate)");
+                    lblFgTitle.Text = scope + " / Function groups";
+                    btnSearch.Enabled = btnReset.Enabled = true;
+                    LoadFunctionGroupTree();
+                    foreach (TreeNode n in tvGroups.Nodes)
+                    {
+                        if (n.Tag == null || n.Tag.ToString() != "2") continue;
+                        n.Expand();
+                        tvGroups.SelectedNode = n;
+                        break;
+                    }
                 }
-            }
+                catch (Exception ex)
+                {
+                    Logger.Error("Manuals", "Unable to load applicable service documents.", ex);
+                    catalog = null;
+                    lblStatus.Text = "Manuals unavailable";
+                    btnSearch.Enabled = btnReset.Enabled = false;
+                    wbManuals.DocumentText = "<p>" + System.Net.WebUtility.HtmlEncode(ex.Message) + "</p>";
+                }
+            };
+            manualExplorerPnl.VisibleChanged += delegate { reload(); };
+            _refreshManuals = delegate
+            {
+                if (manualExplorerPnl.IsDisposed) return;
+                catalog = null;
+                tvGroups.Nodes.Clear();
+                tvDocs.Nodes.Clear();
+                results.Clear();
+                start = 0;
+                footer.Visible = false;
+                txtSearch.Clear();
+                lblFgTitle.Text = lblDocsTitle.Text = lblStatus.Text = "";
+                wbManuals.DocumentText = "";
+                pending = true;
+                reload();
+            };
+            reload();
 
             if (mObj != null)
 

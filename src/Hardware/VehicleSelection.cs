@@ -211,6 +211,7 @@ static partial class Program
         if (_cachedVehInfoInstance != null)
             InitializeCarStatus(_cachedVehInfoInstance, _cachedVehicleProfile);
         RegisterScriptingContext(_cachedVehicleProfile, mgr, null);
+        if (_refreshManuals != null) _refreshManuals();
     }
 
     static object GetDiagnosticManagerInstance()
