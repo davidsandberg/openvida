@@ -10,6 +10,7 @@ using System.Reflection;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -2368,6 +2369,18 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             }
         }
 
+        private static bool IsAccessDeniedError(SqlException ex)
+        {
+            foreach (SqlError error in ex.Errors)
+            {
+                // SQL 5120 also covers missing or locked files. Match the OS code, not the translated text.
+                if ((error.Number == 5120 || error.Number == 5123) &&
+                    Regex.IsMatch(error.Message, @"(?<!\d)5\s*[:(]"))
+                    return true;
+            }
+            return false;
+        }
+
         private static string ExistingLog(string path)
         {
             // File.Exists also returns false on access errors. Only a missing log permits a rebuild.
@@ -2469,7 +2482,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 }
             }
 
-            // 3. Grant NT SERVICE\MSSQL$SQLEXPRESS full permissions on VIDA\db and clear ReadOnly attributes so SQL Server can attach .mdf/.ldf files
+            // 3. Grant SQL Server and the user running setup Full Control on VIDA\db and clear ReadOnly attributes so SQL Server can attach .mdf/.ldf files
             string dbFolder = Path.Combine(targetDir, @"VIDA\db");
             if (Directory.Exists(dbFolder))
             {
@@ -2485,7 +2498,11 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                         }
                         catch { }
                     }
-                    ProcessStartInfo psiAcl = new ProcessStartInfo("icacls.exe", string.Format("\"{0}\" /grant \"NT SERVICE\\MSSQL$SQLEXPRESS:(OI)(CI)F\" /T /C /Q", dbFolder))
+                    // SQL Server opens the files as the Windows login that performs the attach, so the
+                    // installing user needs Full Control, not just the Modify right inherited under C:\.
+                    string userSid = WindowsIdentity.GetCurrent().User.Value;
+                    ProcessStartInfo psiAcl = new ProcessStartInfo("icacls.exe", string.Format(
+                        "\"{0}\" /grant \"NT SERVICE\\MSSQL$SQLEXPRESS:(OI)(CI)F\" \"*{1}:(OI)(CI)F\" /T /C /Q", dbFolder, userSid))
                     {
                         UseShellExecute = false,
                         CreateNoWindow = true
@@ -2493,8 +2510,10 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                     using (Process pAcl = Process.Start(psiAcl))
                     {
                         pAcl.WaitForExit(15000);
+                        if (pAcl.ExitCode != 0)
+                            AppendLog("Note: icacls on " + dbFolder + " exited with code " + pAcl.ExitCode + ".");
                     }
-                    AppendLog("Granted NT SERVICE\\MSSQL$SQLEXPRESS access permissions on " + dbFolder);
+                    AppendLog("Granted NT SERVICE\\MSSQL$SQLEXPRESS and the user running setup Full Control on " + dbFolder);
                 }
                 catch (Exception exAcl)
                 {
@@ -2526,7 +2545,17 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                     {
                         string ldfPath = ExistingLog(Path.Combine(dbFolder, db.LogFile));
                         AppendLog("Attaching database [" + dbName + "] from " + mdfPath + "...");
-                        TryAttachDatabase(conn, dbName, mdfPath, ldfPath);
+                        try
+                        {
+                            TryAttachDatabase(conn, dbName, mdfPath, ldfPath);
+                        }
+                        catch (SqlException exAttach)
+                        {
+                            if (!IsAccessDeniedError(exAttach)) throw;
+                            throw new InvalidOperationException("SQL Server was denied access to " + dbFolder + " (OS error 5). " +
+                                "Give NT SERVICE\\MSSQL$SQLEXPRESS and the user running setup Full Control on this folder, then run setup again.\r\n" +
+                                exAttach.Message, exAttach);
+                        }
                     }
                     else
                     {
