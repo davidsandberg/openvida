@@ -157,6 +157,7 @@ static partial class Program
                 dlg.AcceptButton = btnProceed;
                 dlg.CancelButton = btnCancel;
 
+                WindowLayout.PrepareDialog(dlg, parent);
                 return dlg.ShowDialog(parent) == DialogResult.OK;
             }
         }
@@ -263,6 +264,7 @@ static partial class Program
             btnPanel.Controls.AddRange(new Control[] { btnMock, btnConnect, btnCancel });
             dlg.Controls.AddRange(new Control[] { header, lblMsg, btnPanel });
 
+            WindowLayout.PrepareDialog(dlg, parent);
             if (parent != null) dlg.ShowDialog(parent);
             else dlg.ShowDialog();
 

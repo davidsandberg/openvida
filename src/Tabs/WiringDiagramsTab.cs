@@ -25,6 +25,7 @@ static partial class Program
         try
         {
             WiringDiagramsTabControl wiringPnl = new WiringDiagramsTabControl();
+            wiringPnl.Size = new Size(1350, 747);
             wiringPnl.Dock = DockStyle.Fill;
             wiringPnl.BackColor = Color.FromArgb(245, 247, 250);
             wiringPnl.Font = new Font("Segoe UI", 9.0f);
@@ -67,11 +68,16 @@ static partial class Program
             btnBrowser.FlatAppearance.BorderSize = 1;
             btnBrowser.FlatAppearance.BorderColor = Color.FromArgb(190, 195, 202);
             headerPnl.Controls.Add(btnBrowser);
+            WindowLayout.WrapToolbar(headerPnl, new Control[] { lblModel, cboModel, lblPub, cboPub, btnOpenPdf, btnOpenLop, btnBrowser });
 
             // SplitContainer
             SplitContainer splitMain = new SplitContainer();
+            splitMain.Size = wiringPnl.Size;
             splitMain.Dock = DockStyle.Fill;
             splitMain.Orientation = Orientation.Vertical;
+            splitMain.FixedPanel = FixedPanel.Panel1;
+            splitMain.Panel1MinSize = 400;
+            splitMain.Panel2MinSize = 550;
             splitMain.SplitterDistance = 480;
             splitMain.SplitterWidth = 6;
             wiringPnl.Controls.Add(splitMain);
@@ -177,15 +183,9 @@ static partial class Program
             btnNavSchematics.FlatAppearance.BorderSize = 0;
             pnlWebNav.Controls.Add(btnNavSchematics);
 
-            Panel spcNav1 = new Panel { Dock = DockStyle.Left, Width = 6 };
-            pnlWebNav.Controls.Add(spcNav1);
-
             Button btnNavLop = new Button { Text = "📍 Component Locations (LOP)", Dock = DockStyle.Left, Width = 195, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(240, 243, 246), ForeColor = Color.FromArgb(40, 50, 60), Cursor = Cursors.Hand };
             btnNavLop.FlatAppearance.BorderColor = Color.FromArgb(200, 205, 210);
             pnlWebNav.Controls.Add(btnNavLop);
-
-            Panel spcNav2 = new Panel { Dock = DockStyle.Left, Width = 6 };
-            pnlWebNav.Controls.Add(spcNav2);
 
             Button btnNavIndex = new Button { Text = "⚡ Interactive Index", Dock = DockStyle.Left, Width = 140, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(240, 243, 246), ForeColor = Color.FromArgb(40, 50, 60), Cursor = Cursors.Hand };
             btnNavIndex.FlatAppearance.BorderColor = Color.FromArgb(200, 205, 210);
@@ -194,6 +194,7 @@ static partial class Program
             Label lblWebUrl = new Label { Text = "", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight, Padding = new Padding(0, 0, 8, 0), Font = new Font("Segoe UI", 8.5f, FontStyle.Italic), ForeColor = Color.FromArgb(100, 110, 120) };
             pnlWebNav.Controls.Add(lblWebUrl);
             lblWebUrl.SendToBack();
+            WindowLayout.WrapToolbar(pnlWebNav, new Control[] { btnNavSchematics, btnNavLop, btnNavIndex, lblWebUrl });
 
             splitMain.Panel2.Controls.Add(pnlWebNav);
             pnlWebNav.Dock = DockStyle.Top;

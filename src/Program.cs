@@ -190,6 +190,8 @@ static partial class Program
         {
             foreach (var arg in args)
             {
+                if (arg.Equals("--no-ipc", StringComparison.OrdinalIgnoreCase))
+                    _disableIpcServer = true;
                 if (arg.Equals("--mock", StringComparison.OrdinalIgnoreCase) ||
                     arg.Equals("--simulate", StringComparison.OrdinalIgnoreCase) ||
                     arg.Equals("/mock", StringComparison.OrdinalIgnoreCase) ||
@@ -436,11 +438,7 @@ static partial class Program
         mainForm.HandleCreated += (sH, eH) => applyWindowIcon();
         mainForm.Shown += (sS, eS) => applyWindowIcon();
 
-        mainForm.Width = 1366;
-
-        mainForm.Height = 860;
-
-        mainForm.StartPosition = FormStartPosition.CenterScreen;
+        WindowLayout.ConfigureWindow(mainForm, null, new Size(1366, 860), new Size(640, 400));
 
         mainForm.WindowState = FormWindowState.Normal;
 
@@ -640,36 +638,6 @@ static partial class Program
             Logger.OpenLogsFolder();
         };
 
-        Action repositionConnectBtn = () =>
-        {
-            if (btnDevice != null && !btnDevice.IsDisposed && _topBarLblInfo != null && !_topBarLblInfo.IsDisposed)
-            {
-                btnDevice.Left = Math.Max(730, _topBarLblInfo.Right + 12);
-            }
-            if (TopBarCarStatusLabel != null && !TopBarCarStatusLabel.IsDisposed)
-            {
-                if (btnDevice != null && !btnDevice.IsDisposed)
-                {
-                    TopBarCarStatusLabel.Left = btnDevice.Right + 8;
-                }
-                if (btnConnect != null && !btnConnect.IsDisposed)
-                {
-                    btnConnect.Left = TopBarCarStatusLabel.Right + 8;
-                    if (btnReadouts != null && !btnReadouts.IsDisposed)
-                    {
-                        btnReadouts.Left = btnConnect.Right + 6;
-                        if (btnLogs != null && !btnLogs.IsDisposed)
-                        {
-                            btnLogs.Left = btnReadouts.Right + 6;
-                        }
-                    }
-                }
-            }
-        };
-        btnDevice.SizeChanged += (s, e) => repositionConnectBtn();
-        lblInfo.SizeChanged += (s, e) => repositionConnectBtn();
-        TopBarCarStatusLabel.SizeChanged += (s, e) => repositionConnectBtn();
-
         Action triggerDiceToggle = () =>
         {
             if (IsDiceConnected)
@@ -681,7 +649,6 @@ static partial class Program
             {
                 TopBarCarStatusLabel.Text = "⏳ " + TargetCommTool;
                 TopBarCarStatusLabel.ForeColor = Color.FromArgb(0, 102, 204);
-                repositionConnectBtn();
             }
             InitializeCarStatus(_cachedVehInfoInstance, _cachedVehicleProfile);
         };
@@ -692,7 +659,6 @@ static partial class Program
         topBar.Controls.Add(btnConnect);
         topBar.Controls.Add(btnReadouts);
         topBar.Controls.Add(btnLogs);
-        repositionConnectBtn();
 
         // Row 2: Tab Navigation Buttons
 
@@ -865,6 +831,12 @@ static partial class Program
         };
 
         setActiveTabButton(btnTabVehProfile);
+        WindowLayout.WrapToolbar(topBar,
+            new Control[] { btnReadVehicle, lblVin, txtVin, lblInfo, btnDevice, TopBarCarStatusLabel, btnConnect, btnReadouts, btnLogs },
+            Array.ConvertAll(tabButtons, button => (Control)button));
+        lblInfo.SizeChanged += (s, e) => topBar.PerformLayout();
+
+        Panel diagnosticViewport = null;
 
         Action<string> switchTab = (methodName) =>
 
@@ -1229,6 +1201,9 @@ static partial class Program
 
         Console.WriteLine("[Launcher] Initializing DiagnosticMainForm...");
 
+        foreach (Button tabButton in tabButtons)
+            tabButton.Click += (sTab, eTab) => { diagnosticViewport.AutoScrollPosition = Point.Empty; };
+
         var diag = new DiagnosticMainForm();
         _mainDiagControl = diag;
 
@@ -1343,7 +1318,8 @@ static partial class Program
         diag.ModelYear = ActiveVehicle.ProfileYear;
         diag.Chassis = TargetVIN.Substring(11);
 
-        mainForm.Controls.Add(diag);
+        diagnosticViewport = WindowLayout.CreateViewport(diag, new Size(1350, 747));
+        mainForm.Controls.Add(diagnosticViewport);
 
         mainForm.Controls.Add(topBar);
 
