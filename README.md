@@ -224,7 +224,7 @@ OpenVIDA includes a built-in GUI & CLI uninstaller that cleanly stops background
   ```cmd
   OpenVidaSetup.exe --uninstall "C:\OpenVIDA" --quiet
   ```
-The uninstaller automatically terminates any running `VidaLauncher.exe` and JBoss (`java.exe`) processes, detaches any SQL Server databases mounted from `<TargetDir>\VIDA\db`, removes Desktop/Start Menu shortcuts and registry entries, and deletes `<TargetDir>`.
+The uninstaller stops the application, detaches its VIDA databases, removes shortcuts and registry entries, and deletes `<TargetDir>`. **Back up your data first.** Close other database clients and leave SQL Express running: setup stops before deleting the installation if SQL metadata cannot be checked or detach fails.
 
 ---
 

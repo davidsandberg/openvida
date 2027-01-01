@@ -176,7 +176,7 @@ namespace OpenVidaInstaller
                     "    " + targetDir + "\r\n\r\n" +
                     "This will:\r\n" +
                     "  • Stop any running OpenVIDA & JBoss background processes\r\n" +
-                    "  • Safely detach SQL Server databases mounted from " + targetDir + "\\VIDA\\db\r\n" +
+                    "  • Detach the VIDA databases attached by this installation\r\n" +
                     "  • Remove Desktop & Start Menu shortcuts and registry entries\r\n" +
                     "  • Permanently delete " + targetDir + " and all extracted files",
                     "Uninstall OpenVIDA Diagnostics",
@@ -263,7 +263,12 @@ namespace OpenVidaInstaller
 
                 if (quiet)
                 {
-                    PerformUninstallSteps(targetDir, (m) => { });
+                    try { PerformUninstallSteps(targetDir, (m) => { }); }
+                    catch (Exception ex)
+                    {
+                        Environment.ExitCode = 1;
+                        File.WriteAllText(Path.Combine(Path.GetTempPath(), "OpenVidaUninstall.log"), ex.ToString());
+                    }
                 }
                 else
                 {
@@ -353,54 +358,8 @@ namespace OpenVidaInstaller
             }
             catch { }
 
-            // 2. Detach any SQL Server databases whose physical .mdf file resides inside targetDir
-            log("Step 2/4: Checking SQL Server databases in " + targetDir + "\\VIDA\\db...");
-            try
-            {
-                string connStr = @"Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;Connection Timeout=8";
-                using (SqlConnection conn = new SqlConnection(connStr))
-                {
-                    conn.Open();
-                    List<string> dbsToDetach = new List<string>();
-                    using (SqlCommand cmd = conn.CreateCommand())
-                    {
-                        cmd.CommandText = @"
-SELECT d.name, mf.physical_name
-FROM sys.databases d
-JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
-                        using (SqlDataReader rdr = cmd.ExecuteReader())
-                        {
-                            while (rdr.Read())
-                            {
-                                string dbName = rdr.GetString(0);
-                                string phys = rdr.IsDBNull(1) ? "" : rdr.GetString(1);
-                                if (phys.StartsWith(targetDir + "\\", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    dbsToDetach.Add(dbName);
-                                }
-                            }
-                        }
-                    }
-
-                    foreach (string db in dbsToDetach)
-                    {
-                        log("Detaching SQL database [" + db + "]...");
-                        try
-                        {
-                            using (SqlCommand detCmd = conn.CreateCommand())
-                            {
-                                detCmd.CommandTimeout = 30;
-                                detCmd.CommandText = string.Format(
-                                    "ALTER DATABASE [{0}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; EXEC sp_detach_db '{0}', 'true';",
-                                    db);
-                                detCmd.ExecuteNonQuery();
-                            }
-                        }
-                        catch { }
-                    }
-                }
-            }
-            catch { }
+            log("Step 2/4: Checking database ownership before removing files...");
+            InstalledDatabase.Uninstall(targetDir, log);
 
             // 3. Remove Desktop & Start Menu shortcuts and Registry entries
             log("Step 3/4: Removing shortcuts and registry entries...");
@@ -507,6 +466,77 @@ JOIN sys.master_files mf ON d.database_id = mf.database_id AND mf.file_id = 1";
                     Process.Start(psiClean);
                 }
                 catch { }
+            }
+        }
+    }
+
+    internal sealed class InstalledDatabase
+    {
+        internal const string Master = @"Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;Connection Timeout=10;Pooling=False";
+        internal string Name;
+        internal string Primary;
+        internal bool Online;
+        internal readonly List<string> Files = new List<string>();
+
+        internal static Dictionary<string, InstalledDatabase> Read(SqlConnection conn)
+        {
+            var result = new Dictionary<string, InstalledDatabase>(StringComparer.OrdinalIgnoreCase);
+            using (SqlCommand cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+IF ISNULL(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) = 0
+    RAISERROR('Cannot verify SQL database files. Use an account with VIEW ANY DEFINITION.', 16, 1);
+SELECT d.name, d.state, f.file_id, f.physical_name
+FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
+                using (SqlDataReader reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        string name = reader.GetString(0);
+                        InstalledDatabase db;
+                        if (!result.TryGetValue(name, out db))
+                            result.Add(name, db = new InstalledDatabase { Name = name, Online = reader.GetByte(1) == 0 });
+                        string path = reader.GetString(3);
+                        if (reader.GetInt32(2) == 1) db.Primary = path;
+                        db.Files.Add(path);
+                    }
+                }
+            }
+            return result;
+        }
+
+        internal bool Matches(string folder, VidaInstallMedia.MediaDatabase expected)
+        {
+            return folder != null && expected != null &&
+                string.Equals(Primary, Path.Combine(folder, expected.DataFile), StringComparison.OrdinalIgnoreCase) &&
+                Files.TrueForAll(p => string.Equals(Path.GetDirectoryName(p), folder, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static void Uninstall(string target, Action<string> log)
+        {
+            string local = Path.Combine(target, @"VIDA\db");
+            using (var conn = new SqlConnection(Master))
+            {
+                conn.Open();
+                var detach = new List<InstalledDatabase>();
+                foreach (var db in Read(conn).Values)
+                {
+                    var expected = VidaInstallMedia.FindDatabase(db.Name);
+                    if (db.Matches(local, expected))
+                        detach.Add(db);
+                    else if (db.Files.Exists(p => p.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)))
+                        throw new InvalidOperationException("Unrecognized SQL files in the installation folder: " + db.Name);
+                }
+                foreach (var db in detach)
+                {
+                    log("Detaching SQL database [" + db.Name + "]...");
+                    using (SqlCommand cmd = conn.CreateCommand())
+                    {
+                        cmd.CommandText = "EXEC master.dbo.sp_detach_db @dbname = @name, @skipchecks = 'true'";
+                        cmd.Parameters.AddWithValue("@name", db.Name);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
             }
         }
     }
@@ -2963,12 +2993,14 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
 
         internal sealed class MediaDatabase
         {
+            public readonly string Name;
             public readonly string Container;
             public readonly string DataFile;
             public readonly string LogFile;
 
-            public MediaDatabase(string container, string dataFile, string logFile)
+            public MediaDatabase(string name, string container, string dataFile, string logFile)
             {
+                Name = name;
                 Container = container;
                 DataFile = dataFile;
                 LogFile = logFile;
@@ -2989,16 +3021,21 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
         // Same 9 databases (and file names) that ConfigureSqlServerAndDatabases attaches from VIDA\db.
         public static readonly MediaDatabase[] Databases = new MediaDatabase[]
         {
-            new MediaDatabase(@"DB\basedata.zip", "BaseData_Data.MDF", "BaseData_log.LDF"),
-            new MediaDatabase(@"DB\EPC.zip", "EPC_Data.mdf", "EPC_Log.ldf"),
-            new MediaDatabase(@"DB\VidaLocalDatabases.zip", "AccessServer.mdf", "AccessServer.ldf"),
-            new MediaDatabase(@"DB\DiagSWDLRepository.zip", "DiagSwdlRepository_Data.MDF", "DiagSwdlRepository_log.LDF"),
-            new MediaDatabase(@"DB\CarComRT.zip", "CarComRT_Data.MDF", "CarComRT_Log.LDF"),
-            new MediaDatabase(@"DB\VidaLocalDatabases.zip", "DiagSwdlSession_Data.MDF", "DiagSwdlSession_Log.LDF"),
-            new MediaDatabase(@"DB\DiceTiming.zip", "DiceTiming_Data.MDF", "DiceTiming_Log.LDF"),
-            new MediaDatabase(null, "imagerepository_Data.MDF", "imagerepository_log.LDF"),
-            new MediaDatabase(@"DB\en-US\servicerep_en-US.zip", "servicerep_en-US.MDF", "servicerep_en-US.LDF")
+            new MediaDatabase("BaseData", @"DB\basedata.zip", "BaseData_Data.MDF", "BaseData_log.LDF"),
+            new MediaDatabase("EPC", @"DB\EPC.zip", "EPC_Data.mdf", "EPC_Log.ldf"),
+            new MediaDatabase("AccessServer", @"DB\VidaLocalDatabases.zip", "AccessServer.mdf", "AccessServer.ldf"),
+            new MediaDatabase("DiagSwdlRepository", @"DB\DiagSWDLRepository.zip", "DiagSwdlRepository_Data.MDF", "DiagSwdlRepository_log.LDF"),
+            new MediaDatabase("CarCom", @"DB\CarComRT.zip", "CarComRT_Data.MDF", "CarComRT_Log.LDF"),
+            new MediaDatabase("DiagSwdlSession", @"DB\VidaLocalDatabases.zip", "DiagSwdlSession_Data.MDF", "DiagSwdlSession_Log.LDF"),
+            new MediaDatabase("DiceTiming", @"DB\DiceTiming.zip", "DiceTiming_Data.MDF", "DiceTiming_Log.LDF"),
+            new MediaDatabase("imagerepository", null, "imagerepository_Data.MDF", "imagerepository_log.LDF"),
+            new MediaDatabase("servicerep_en-US", @"DB\en-US\servicerep_en-US.zip", "servicerep_en-US.MDF", "servicerep_en-US.LDF")
         };
+
+        internal static MediaDatabase FindDatabase(string name)
+        {
+            return Array.Find(Databases, d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
 
         // VIDA Diagnostics client files that are not part of the OpenVIDA payload (64 files on the media minus
         // components.config.xml, which OpenVIDA ships in its own patched form and must never be overwritten).
