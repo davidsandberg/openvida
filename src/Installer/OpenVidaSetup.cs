@@ -471,11 +471,98 @@ namespace OpenVidaInstaller
         }
     }
 
+    internal sealed class DatabaseManifest
+    {
+        private readonly string root;
+        private readonly string path;
+        private readonly Dictionary<string, string[]> records = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        private bool created;
+        internal readonly string LocalFolder;
+
+        internal DatabaseManifest(string target)
+        {
+            root = Path.GetFullPath(target).TrimEnd('\\');
+            LocalFolder = Path.Combine(root, @"VIDA\db");
+            path = Path.Combine(root, "OpenVidaDatabase.id");
+            string[] lines;
+            try { lines = File.ReadAllLines(path); }
+            catch (FileNotFoundException) { return; }
+            catch (DirectoryNotFoundException) { return; }
+
+            // The first line is the installation folder. Each attachment adds name|MDF|LDF.
+            if (lines.Length < 1 || !root.Equals(lines[0], StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Invalid database ownership record: " + path);
+            created = true;
+            for (int i = 1; i < lines.Length; i++)
+            {
+                string[] fields = lines[i].Split('|');
+                if (fields.Length != 3 || records.ContainsKey(fields[0]) ||
+                    !IsExpectedPrimary(fields[0], fields[1]) || !Path.IsPathRooted(fields[2]))
+                    throw new InvalidOperationException("Invalid database file record: " + path);
+                records.Add(fields[0], fields);
+            }
+        }
+
+        private bool IsExpectedPrimary(string name, string primary)
+        {
+            var expected = VidaInstallMedia.FindDatabase(name);
+            return expected != null &&
+                string.Equals(primary, Path.Combine(LocalFolder, expected.DataFile), StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal void EnsureCreated()
+        {
+            if (created) return;
+            Save(true);
+            created = true;
+        }
+
+        private void Save(bool create)
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                using (var writer = new StreamWriter(new FileStream(temp, FileMode.CreateNew, FileAccess.Write)))
+                {
+                    writer.WriteLine(root);
+                    foreach (var record in records.Values) writer.WriteLine(string.Join("|", record));
+                }
+                if (create) File.Move(temp, path);
+                else File.Replace(temp, path, null);
+            }
+            finally { File.Delete(temp); }
+        }
+
+        internal InstalledDatabase RecordAttachment(string name, string mdf, string ldf, Dictionary<string, InstalledDatabase> current)
+        {
+            InstalledDatabase db;
+            if (!current.TryGetValue(name, out db) || !db.Online || db.Files.Count != 2 ||
+                !IsExpectedPrimary(name, db.Primary) || !string.Equals(mdf, db.Primary, StringComparison.OrdinalIgnoreCase) ||
+                !Path.IsPathRooted(db.Log) || (ldf != null && !string.Equals(ldf, db.Log, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Cannot verify the attached files for [" + name + "]. Check sys.master_files before retrying.");
+
+            records[name] = new[] { name, db.Primary, db.Log };
+            Save(false);
+            return db;
+        }
+
+        internal bool Owns(InstalledDatabase db)
+        {
+            if (!IsExpectedPrimary(db.Name, db.Primary)) return false;
+            string[] record;
+            if (!records.TryGetValue(db.Name, out record))
+                return db.AllFilesIn(Path.GetDirectoryName(db.Primary));
+            return db.Files.Count == 2 && string.Equals(db.Primary, record[1], StringComparison.OrdinalIgnoreCase)
+                && string.Equals(db.Log, record[2], StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     internal sealed class InstalledDatabase
     {
         internal const string Master = @"Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;Connection Timeout=10;Pooling=False";
         internal string Name;
         internal string Primary;
+        internal string Log;
         internal bool Online;
         internal readonly List<string> Files = new List<string>();
 
@@ -487,7 +574,7 @@ namespace OpenVidaInstaller
                 cmd.CommandText = @"
 IF ISNULL(HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DEFINITION'), 0) = 0
     RAISERROR('Cannot verify SQL database files. Use an account with VIEW ANY DEFINITION.', 16, 1);
-SELECT d.name, d.state, f.file_id, f.physical_name
+SELECT d.name, d.state, f.file_id, f.physical_name, f.type
 FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 using (SqlDataReader reader = cmd.ExecuteReader())
                 {
@@ -499,6 +586,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                             result.Add(name, db = new InstalledDatabase { Name = name, Online = reader.GetByte(1) == 0 });
                         string path = reader.GetString(3);
                         if (reader.GetInt32(2) == 1) db.Primary = path;
+                        if (reader.GetByte(4) == 1) db.Log = path;
                         db.Files.Add(path);
                     }
                 }
@@ -506,22 +594,19 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             return result;
         }
 
-        internal bool Matches(string folder, VidaInstallMedia.MediaDatabase expected)
+        internal bool AllFilesIn(string folder)
         {
-            return folder != null && expected != null &&
-                string.Equals(Primary, Path.Combine(folder, expected.DataFile), StringComparison.OrdinalIgnoreCase) &&
-                Files.TrueForAll(p => string.Equals(Path.GetDirectoryName(p), folder, StringComparison.OrdinalIgnoreCase));
+            return Files.TrueForAll(p => string.Equals(Path.GetDirectoryName(p), folder, StringComparison.OrdinalIgnoreCase));
         }
 
-        internal static Dictionary<string, string> Reusable(string target, Dictionary<string, InstalledDatabase> current)
+        internal static Dictionary<string, string> Reusable(DatabaseManifest manifest, Dictionary<string, InstalledDatabase> current)
         {
-            string local = Path.Combine(target, @"VIDA\db");
             var reuse = new Dictionary<string, string>();
             foreach (var expected in VidaInstallMedia.Databases)
             {
                 InstalledDatabase db;
                 if (!current.TryGetValue(expected.Name, out db)) continue;
-                if (!db.Online || !db.Matches(local, expected))
+                if (!db.Online || !manifest.Owns(db))
                     throw new InvalidOperationException("Database [" + expected.Name + "] is offline or belongs to another installation: " +
                         db.Primary + ". Resolve the conflict in SQL Server before continuing.");
                 reuse.Add(expected.Name, db.Primary);
@@ -531,18 +616,17 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
 
         internal static void Uninstall(string target, Action<string> log)
         {
-            string local = Path.Combine(target, @"VIDA\db");
+            var manifest = new DatabaseManifest(target);
             using (var conn = new SqlConnection(Master))
             {
                 conn.Open();
                 var detach = new List<InstalledDatabase>();
                 foreach (var db in Read(conn).Values)
                 {
-                    var expected = VidaInstallMedia.FindDatabase(db.Name);
-                    if (db.Matches(local, expected))
+                    if (manifest.Owns(db))
                         detach.Add(db);
                     else if (db.Files.Exists(p => p.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase)))
-                        throw new InvalidOperationException("Unrecognized SQL files in the installation folder: " + db.Name);
+                        throw new InvalidOperationException("Unrecognized SQL files in the installation: " + db.Name);
                 }
                 foreach (var db in detach)
                 {
@@ -552,6 +636,11 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                         cmd.CommandText = "EXEC master.dbo.sp_detach_db @dbname = @name, @skipchecks = 'true'";
                         cmd.Parameters.AddWithValue("@name", db.Name);
                         cmd.ExecuteNonQuery();
+                    }
+                    foreach (string file in db.Files)
+                    {
+                        if (!file.StartsWith(target + "\\", StringComparison.OrdinalIgnoreCase))
+                            log("Leaving external SQL file in place: " + file);
                     }
                 }
             }
@@ -2199,7 +2288,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             using (var conn = new SqlConnection(InstalledDatabase.Master))
             {
                 conn.Open();
-                reuse = InstalledDatabase.Reusable(targetDir, InstalledDatabase.Read(conn));
+                reuse = InstalledDatabase.Reusable(new DatabaseManifest(targetDir), InstalledDatabase.Read(conn));
             }
             var existing = new List<string>(reuse.Values);
             foreach (var db in VidaInstallMedia.Databases)
@@ -2497,7 +2586,8 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
         private void ConfigureSqlServerAndDatabases(string targetDir, Dictionary<string, string> reuse)
         {
             // 3. Grant SQL Server and the user running setup Full Control on VIDA\db and clear ReadOnly attributes so SQL Server can attach .mdf/.ldf files
-            string dbFolder = Path.Combine(targetDir, @"VIDA\db");
+            var manifest = new DatabaseManifest(targetDir);
+            string dbFolder = manifest.LocalFolder;
             if (Directory.Exists(dbFolder))
             {
                 try
@@ -2541,7 +2631,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                 conn.Open();
                 AppendLog("Connected to localhost\\SQLEXPRESS.");
 
-                var current = InstalledDatabase.Reusable(targetDir, InstalledDatabase.Read(conn));
+                var current = InstalledDatabase.Reusable(manifest, InstalledDatabase.Read(conn));
                 foreach (var db in VidaInstallMedia.Databases)
                 {
                     string dbName = db.Name;
@@ -2558,6 +2648,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                     else if (File.Exists(mdfPath))
                     {
                         string ldfPath = ExistingLog(Path.Combine(dbFolder, db.LogFile));
+                        manifest.EnsureCreated();
                         AppendLog("Attaching database [" + dbName + "] from " + mdfPath + "...");
                         try
                         {
@@ -2570,6 +2661,12 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
                                 "Give NT SERVICE\\MSSQL$SQLEXPRESS and the user running setup Full Control on this folder, then run setup again.\r\n" +
                                 exAttach.Message, exAttach);
                         }
+
+                        // ATTACH_REBUILD_LOG may put the new log in the instance's default log directory.
+                        var attached = manifest.RecordAttachment(dbName, mdfPath, ldfPath, InstalledDatabase.Read(conn));
+                        AppendLog("Verified [" + dbName + "] files: " + attached.Primary + ", " + attached.Log);
+                        if (!attached.AllFilesIn(dbFolder))
+                            AppendLog("WARNING: pack_data.bat cannot archive this database. Use a SQL Server backup.");
                     }
                     else
                     {
