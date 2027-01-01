@@ -52,19 +52,60 @@ static class InstallerTests
         ExpectConflict(() => InstalledDatabase.Reusable(reloaded, current));
     }
 
-    static void Main()
+    private static void CheckPackRecovery(string target, string packer)
     {
+        string journal = Path.Combine(target, "OpenVidaPack.pending");
+        Directory.CreateDirectory(journal);
+        string recorded = Path.Combine(journal, "BaseData.offline");
+        string replaced = Path.Combine(journal, "EPC.offline");
+        File.WriteAllText(recorded, "current registration");
+        File.WriteAllText(replaced, "previous registration");
+        File.Copy(packer, Path.Combine(target, "pack_data.bat"));
+        File.Copy(typeof(InstallerTests).Assembly.Location, Path.Combine(target, "sqlcmd.exe"));
+
+        var run = new ProcessStartInfo("cmd.exe", "/d /c pack_data.bat --recover")
+        {
+            UseShellExecute = false,
+            WorkingDirectory = target,
+            CreateNoWindow = true
+        };
+        run.EnvironmentVariables["PATH"] = target + ";" + Environment.SystemDirectory;
+        using (var process = Process.Start(run))
+        {
+            process.WaitForExit();
+            if (process.ExitCode == 0 || File.Exists(recorded) || !File.Exists(replaced))
+                throw new Exception("Recovery must keep only the unresolved registration for retry.");
+        }
+        string[] changes = File.ReadAllLines(Path.Combine(target, "changes.txt"));
+        if (changes.Length != 1 || !changes[0].Contains("ALTER DATABASE [BaseData] SET ONLINE"))
+            throw new Exception("Only a matching, recorded database may be brought online.");
+    }
+
+    static void Main(string[] args)
+    {
+        // In the isolated packer fixture this executable stands in for sqlcmd.
+        if (string.Equals(Path.GetFileName(typeof(InstallerTests).Assembly.Location), "sqlcmd.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            string query = args[Array.IndexOf(args, "-Q") + 1];
+            if (query.Contains("ALTER DATABASE")) File.AppendAllText("changes.txt", query + Environment.NewLine);
+            else Console.Write("current registration");
+            return;
+        }
+
         var failure = new ProcessStartInfo("cmd.exe", "/d /c exit /b 23") { UseShellExecute = false, CreateNoWindow = true };
         if (Program.RunQuietRunner(failure) != 23)
             throw new Exception("Silent uninstall must return the runner's error before cleanup.");
 
         string target = Path.Combine(Path.GetTempPath(), "OpenVidaTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(target);
-        try { CheckAttachments(target); }
+        try
+        {
+            CheckAttachments(target);
+            CheckPackRecovery(target, args[0]);
+        }
         finally
         {
-            File.Delete(Path.Combine(target, "OpenVidaDatabase.id"));
-            Directory.Delete(target);
+            Directory.Delete(target, true);
         }
     }
 }

@@ -204,6 +204,7 @@ If you already have a working OpenVIDA installation and want to package its `VID
 pack_data.bat "D:\Backups\OpenVIDA_Data_2014D.7z"
 ```
 - The script temporarily takes the 9 SQL Server databases `OFFLINE` so SQL Server flushes and releases all `.mdf`/`.ldf` file locks, compresses the `VIDA\` folder using `tools\7z.exe` (excluding temporary log files and excluding `wiring_diagrams` by default so `Volvo_EWD_2014D.iso` can be kept separate), and immediately brings all 9 databases back `ONLINE`.
+- If packing is interrupted or restoring a database fails, run **`pack_data.bat --recover`** from the same installation before starting another archive. Recovery does not require 7-Zip. It checks the database IDs, creation dates and file paths in `OpenVidaPack.pending` against SQL Server and restores only databases the packer took offline. It keeps unresolved records for retry. A `.current` file without a matching `.offline` record means the transition was not confirmed. Resolve that database's state manually in SQL Server before removing the lone `.current` file and retrying recovery.
 - To bundle the extracted Electronic Wiring Diagrams inside the same archive, pass `--include-ewd` as the second argument:
   ```cmd
   pack_data.bat "D:\Backups\OpenVIDA_Data_2014D_Full.7z" --include-ewd
@@ -248,6 +249,8 @@ The build script invokes the native Microsoft .NET Framework C# compiler (`csc.e
 4. **`[4/4]` Packages Payload & Compiles `OpenVidaSetup.exe`**: Bundles all OpenVIDA binaries, `7z.exe`/`7z.dll`, `DiCE\Tools\Driver_amd64`, and `assets/ewd_nav_index.zip` into an embedded payload and compiles the standalone Windows Setup Wizard ([`src/Installer/OpenVidaSetup.cs`](src/Installer/OpenVidaSetup.cs)).
 
 Alternatively, you can open and build the project in Visual Studio using [`src/OpenVida.csproj`](src/OpenVida.csproj).
+
+Run `src\Installer\tests\run_installer_tests.bat` to check database ownership, silent uninstall error handling and archive recovery without a live SQL instance or VIDA files.
 
 ### 🏷️ Releases & Version Synchronization
 

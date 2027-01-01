@@ -7,7 +7,7 @@ set "OUT=%TEMP%\OpenVidaInstallerTests-%RANDOM%-%RANDOM%.exe"
     "%~dp0..\OpenVidaSetup.cs" "%~dp0..\..\Core\DummyIsoViewComRegistration.cs" ^
     "%~dp0..\..\Core\VersionInfo.cs" "%~dp0InstallerTests.cs"
 if errorlevel 1 exit /b 1
-"%OUT%"
+"%OUT%" "%~dp0..\..\..\pack_data.bat"
 set "RESULT=%ERRORLEVEL%"
 del /q "%OUT%"
 exit /b %RESULT%
