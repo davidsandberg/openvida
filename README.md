@@ -183,7 +183,7 @@ When you click **Install Now ⚡**, the wizard performs a 7-stage automated depl
 5. **EWD Extraction & Component Indexing**: Extracts `US_Eng` (if selected) and unpacks the 54-publication `*_nav.tsv` index.
 6. **Automated SQL Server Express Configuration**:
    - Starts the `MSSQL$SQLEXPRESS` service if stopped.
-   - Enables Mixed Mode Authentication (`LoginMode = 2`) and static TCP/IP port `1433`.
+   - Checks the running instance's authentication mode. If Windows-only, setup requires administrator privileges and confirmation to enable mixed mode and restart SQLEXPRESS (disconnecting all clients). Login errors never trigger a restart. Elevated setup also configures TCP/IP port `1433`.
    - Before deployment, checks SQL Server metadata (`VIEW ANY DEFINITION` required). Setup asks before reusing existing VIDA databases, skips their extraction, and stops on offline databases or conflicting installations. Choose **No** to cancel without deploying files.
    - Attaches the 9 VIDA databases (`BaseData`, `EPC`, `AccessServer`, `DiagSwdlRepository`, `CarCom`, `DiagSwdlSession`, `DiceTiming`, `imagerepository`, `servicerep_en-US`) from `<TargetDir>\VIDA\db\`. Before attaching, setup grants Full Control on that folder to the SQL Server service and to the user running setup, because SQL Server opens the files as the Windows login performing the attach. If access is still denied, setup stops and names the folder.
    - Creates and maps the `ASUser` and `PPUsers` logins (`db_owner`) across all 9 databases and applies the `DiagSwdlSession.dbo.Dtc` nullable `fkEcuInfoId` schema fix.

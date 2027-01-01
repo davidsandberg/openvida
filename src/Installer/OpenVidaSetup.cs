@@ -1802,6 +1802,7 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
             VerifyInstallationSources(vidaSrc, ewdSrc);
             EnsureSqlServiceRunning();
             var reuse = CheckExistingDatabases(targetDir);
+            PrepareSqlServer();
 
             Directory.CreateDirectory(targetDir);
 
@@ -2439,49 +2440,62 @@ FROM sys.databases d JOIN sys.master_files f ON f.database_id = d.database_id";
 
         }
 
-        private void ConfigureSqlServerAndDatabases(string targetDir, Dictionary<string, string> reuse)
+        private static bool IsWindowsOnly()
         {
-            // 2. Enable TCP/IP port 1433 & Mixed Mode Auth in Registry if running as Admin
-            if (IsRunningAsAdministrator())
+            using (var conn = new SqlConnection(InstalledDatabase.Master))
+            using (var cmd = conn.CreateCommand())
             {
-                try
-                {
-                    using (RegistryKey sqlRoot = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Microsoft SQL Server"))
-                    {
-                        if (sqlRoot != null)
-                        {
-                            foreach (string sub in sqlRoot.GetSubKeyNames())
-                            {
-                                if (sub.EndsWith(".SQLEXPRESS", StringComparison.OrdinalIgnoreCase))
-                                {
-                                    using (RegistryKey mssqlKey = sqlRoot.OpenSubKey(sub + @"\MSSQLServer", true))
-                                    {
-                                        if (mssqlKey != null) mssqlKey.SetValue("LoginMode", 2, RegistryValueKind.DWord);
-                                    }
-                                    using (RegistryKey tcpKey = sqlRoot.OpenSubKey(sub + @"\MSSQLServer\SuperSocketNetLib\Tcp", true))
-                                    {
-                                        if (tcpKey != null) tcpKey.SetValue("Enabled", 1, RegistryValueKind.DWord);
-                                    }
-                                    using (RegistryKey ipAll = sqlRoot.OpenSubKey(sub + @"\MSSQLServer\SuperSocketNetLib\Tcp\IPAll", true))
-                                    {
-                                        if (ipAll != null)
-                                        {
-                                            ipAll.SetValue("TcpPort", "1433", RegistryValueKind.String);
-                                            ipAll.SetValue("TcpDynamicPorts", "", RegistryValueKind.String);
-                                        }
-                                    }
-                                    AppendLog("Configured Mixed Mode Auth & TCP port 1433 on " + sub);
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception exReg)
-                {
-                    AppendLog("Note configuring SQL registry: " + exReg.Message);
-                }
+                conn.Open();
+                cmd.CommandText = "SELECT CONVERT(int, SERVERPROPERTY('IsIntegratedSecurityOnly'))";
+                object mode = cmd.ExecuteScalar();
+                if (!object.Equals(mode, 0) && !object.Equals(mode, 1))
+                    throw new InvalidOperationException("Cannot determine SQL Express authentication mode.");
+                return (int)mode == 1;
+            }
+        }
+
+        private void PrepareSqlServer()
+        {
+            bool windowsOnly = IsWindowsOnly();
+            if (!IsRunningAsAdministrator())
+            {
+                if (windowsOnly)
+                    throw new InvalidOperationException("SQL Express uses Windows-only authentication. Run setup as administrator to enable mixed mode.");
+                return;
+            }
+            if (windowsOnly)
+            {
+                var answer = (DialogResult)Invoke(new Func<DialogResult>(() => MessageBox.Show(this,
+                    "OpenVIDA requires mixed authentication. Enable it and restart SQL Express now?\r\n" +
+                    "This disconnects all applications using SQLEXPRESS. Choose No to cancel setup.",
+                    "SQL Server restart required", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)));
+                if (answer != DialogResult.Yes) throw new OperationCanceledException();
             }
 
+            const string sqlRoot = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Microsoft SQL Server\";
+            string instance = Registry.GetValue(sqlRoot + @"Instance Names\SQL", "SQLEXPRESS", null) as string;
+            if (string.IsNullOrEmpty(instance))
+            {
+                if (windowsOnly) throw new InvalidOperationException("SQL Express registry instance not found. Enable mixed mode manually.");
+                AppendLog("SQL Express registry instance not found; leaving TCP configuration unchanged.");
+                return;
+            }
+            string server = sqlRoot + instance + @"\MSSQLServer";
+            if (windowsOnly) Registry.SetValue(server, "LoginMode", 2, RegistryValueKind.DWord);
+            string tcp = server + @"\SuperSocketNetLib\Tcp";
+            Registry.SetValue(tcp, "Enabled", 1, RegistryValueKind.DWord);
+            Registry.SetValue(tcp + @"\IPAll", "TcpPort", "1433");
+            Registry.SetValue(tcp + @"\IPAll", "TcpDynamicPorts", "");
+            AppendLog("Configured TCP port 1433 on " + instance);
+            if (!windowsOnly) return;
+
+            RestartSqlExpressService();
+            if (IsWindowsOnly())
+                throw new InvalidOperationException("SQL Express still uses Windows-only authentication. Enable mixed mode and restart SQLEXPRESS before retrying.");
+        }
+
+        private void ConfigureSqlServerAndDatabases(string targetDir, Dictionary<string, string> reuse)
+        {
             // 3. Grant SQL Server and the user running setup Full Control on VIDA\db and clear ReadOnly attributes so SQL Server can attach .mdf/.ldf files
             string dbFolder = Path.Combine(targetDir, @"VIDA\db");
             if (Directory.Exists(dbFolder))
@@ -2602,6 +2616,61 @@ EXEC sp_addrolemember N'db_owner', N'ASUser';
                     AppendLog("Verified DiagSwdlSession.dbo.Dtc schema compatibility fix.");
                 }
                 catch { }
+            }
+        }
+
+        private void RestartSqlExpressService()
+        {
+            foreach (string verb in new[] { "stop", "start" })
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo("net.exe", verb + " MSSQL$SQLEXPRESS")
+                    {
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        CreateNoWindow = true
+                    };
+                    using (Process p = Process.Start(psi))
+                    {
+                        var output = new StringBuilder();
+                        p.OutputDataReceived += (sender, e) =>
+                        {
+                            if (e.Data != null) output.AppendLine(e.Data);
+                        };
+                        p.BeginOutputReadLine();
+                        if (!p.WaitForExit(60000))
+                        {
+                            AppendLog("net " + verb + " MSSQL$SQLEXPRESS did not finish in time.");
+                            p.Kill();
+                            throw new InvalidOperationException("Timed out waiting for net " + verb + " MSSQL$SQLEXPRESS.");
+                        }
+                        p.WaitForExit(); // Drain remaining output events after the timed wait.
+                        AppendLog("net " + verb + " MSSQL$SQLEXPRESS exited with code " + p.ExitCode + ": " + output.ToString().Trim());
+                        if (p.ExitCode != 0)
+                            throw new InvalidOperationException("Could not " + verb + " SQL Express. Check the service and retry setup.");
+                    }
+                }
+                catch (System.ComponentModel.Win32Exception exNet)
+                {
+                    throw new InvalidOperationException("net " + verb + " MSSQL$SQLEXPRESS failed: " + exNet.Message, exNet);
+                }
+            }
+            for (int i = 0; i < 30; i++)
+            {
+                try
+                {
+                    using (SqlConnection probe = new SqlConnection(@"Server=localhost\SQLEXPRESS;Database=master;Integrated Security=True;Connection Timeout=2"))
+                    {
+                        probe.Open();
+                        return;
+                    }
+                }
+                catch (SqlException ex)
+                {
+                    if (i == 29) throw new InvalidOperationException("SQL Express did not come back online: " + ex.Message, ex);
+                    Thread.Sleep(1000);
+                }
             }
         }
 
