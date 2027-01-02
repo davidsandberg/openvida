@@ -26,6 +26,22 @@
     <Reference Include="System.Windows.Forms.DataVisualization" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="AppServices.WorkshopSession">
+      <HintPath>$(DiagDir)\AppServices.WorkshopSession.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="AppServices.EcuDataResolver">
+      <HintPath>$(DiagDir)\AppServices.EcuDataResolver.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="BizServices.CarCom.DB">
+      <HintPath>$(DiagDir)\BizServices.CarCom.DB.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="BizServices.CarCom.VehicleServices">
+      <HintPath>$(DiagDir)\BizServices.CarCom.VehicleServices.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="AppServices.VehicleAccess">
       <HintPath>$(DiagDir)\AppServices.VehicleAccess.dll</HintPath>
       <Private>False</Private>
@@ -103,6 +119,7 @@
     <Compile Include="Hardware\CommToolManager.cs" />
     <Compile Include="Hardware\J2534Probe.cs" />
     <Compile Include="Hardware\ActuationPreflightDialog.cs" />
+    <Compile Include="Diagnostics\CpmIdentification.cs" />
     <Compile Include="Diagnostics\DiagnosticsLoader.cs" />
     <Compile Include="Diagnostics\VehicleReadoutHandler.cs" />
     <Compile Include="Diagnostics\DtcEraseManager.cs" />

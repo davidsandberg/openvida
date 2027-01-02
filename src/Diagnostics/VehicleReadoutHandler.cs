@@ -19,7 +19,7 @@ using Vcc.Vida.DiagSwdl.UI.Diagnostics;
 
 static partial class Program
 {
-    static void ExecuteVehicleReadout(DiagnosticMainForm diag)
+    static void ExecuteVehicleReadout(DiagnosticMainForm diag, VehicleIdentity verified, CommToolItem adapter)
     {
             try
 
@@ -419,7 +419,21 @@ static partial class Program
 
                         Console.WriteLine("[Launcher] Triggering native PerformReadout()...");
 
-                        mi.Invoke(vehInfoInstance, null);
+                        Action readout = () => mi.Invoke(vehInfoInstance, null);
+                        Func<bool> current = () => !IsMockSimulation &&
+                            verified != null && verified == ActiveVehicle &&
+                            adapter != null && adapter == CommToolManager.CurrentTool;
+                        if (current())
+                        {
+                            var note = CpmIdentification.DuringReadout(GetFieldValue(vehInfoInstance, "_vehicleInformationWf"),
+                                verified.ProfileId,
+                                GetFieldValue(mgr, "_carComRepository") as Vcc.Vida.DiagSwdl.BizServices.CarCom.DB.ICarComRepository,
+                                GetFieldValue(mgr, "_vehicleServiceDatabase") as Vcc.Vida.DiagSwdl.BizServices.CarCom.VehicleServices.Data.IVehicleServiceDatabase,
+                                GetFieldValue(mgr, "_vehicleConnectionProvider") as Vcc.Vida.DiagSwdl.BizServices.VehicleCommProvider.IVehicleConnectionProvider,
+                                current, readout, message => Logger.Info("CPM", message), adapter.Name);
+                            ShowCpmReadoutNote(note);
+                        }
+                        else readout();
                         try { ReadoutExporter.ExportLatestReadout(ActiveVehicle); } catch (Exception exExp) { Console.WriteLine("[Launcher] Readout auto-export notice: " + exExp.Message); }
 
                         return;

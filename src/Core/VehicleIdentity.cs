@@ -16,6 +16,14 @@ internal sealed class VehicleIdentity
     internal int? EngineCid, TransmissionCid;
     internal string Warning;
     internal bool IsGeneric;
+    internal const string AmbiguousEquipment = "VIDA could not uniquely identify the vehicle's equipment.";
+
+    // Resolve only selects an engine-specific row when the VIN has a unique engine.
+    // Generic, extrapolated-year and market-fallback warnings do not qualify.
+    internal bool HasOnlyTransmissionWarning
+    {
+        get { return Warning == AmbiguousEquipment && EngineCid.HasValue && !TransmissionCid.HasValue; }
+    }
 
     internal string Summary
     {
@@ -79,7 +87,7 @@ internal sealed class VehicleIdentity
                     if (engine == null && transmission == null ||
                         engine == null && rows.Any(r => !r.IsNull("fkEngine")) ||
                         transmission == null && rows.Any(r => !r.IsNull("fkTransmission")))
-                        warning = "VIDA could not uniquely identify the vehicle's equipment.";
+                        warning = AmbiguousEquipment;
                 }
                 else
                 {

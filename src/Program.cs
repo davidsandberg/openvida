@@ -182,6 +182,13 @@ static partial class Program
         }
     }
 
+    static void ShowCpmReadoutNote(string note)
+    {
+        if (_mainLauncherForm == null || _mainLauncherForm.IsDisposed) return;
+        _mainLauncherForm.Text = "OpenVIDA " + AppVersion.Tag + " - Standalone Diagnostics" +
+            (note == null ? "" : " | " + note);
+    }
+
     [STAThread]
     static void Main(string[] args)
 
@@ -392,7 +399,7 @@ static partial class Program
         _mainLauncherForm = mainForm;
         StartOpenVidaIpcServer();
 
-        mainForm.Text = "OpenVIDA " + AppVersion.Tag + " - Standalone Diagnostics";
+        ShowCpmReadoutNote(null);
 
         mainForm.ShowIcon = true;
         try
@@ -1357,8 +1364,17 @@ static partial class Program
 
         btnReadVehicle.Click += async (s, e) =>
         {
-            if (await IdentifyVehicleBeforeReadout(mainForm) && !mainForm.IsDisposed && !diag.IsDisposed)
-                ExecuteVehicleReadout(diag);
+            ShowCpmReadoutNote(null);
+            VehicleIdentity verified = null;
+            var adapter = CommToolManager.CurrentTool;
+            if (await IdentifyVehicleBeforeReadout(mainForm, v => verified = v) && !mainForm.IsDisposed && !diag.IsDisposed)
+            {
+                if (!IsMockSimulation && verified == null)
+                    Logger.Info("CPM", "Fallback skipped. Live VIN or supported vehicle profile unavailable.");
+                else if (verified != null && verified.HasOnlyTransmissionWarning)
+                    Logger.Info("CPM", "Gearbox unspecified. Checking the selected profile for address conflicts.");
+                ExecuteVehicleReadout(diag, verified, adapter);
+            }
         };
 
         // If run with /test flag, systematically switch across all tabs and capture screenshots
