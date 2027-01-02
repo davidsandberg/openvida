@@ -10,7 +10,7 @@ using System.Data.SqlClient;
 using System.Diagnostics;
 using System.Web.Script.Serialization;
 
-class VidaMcpServer
+partial class VidaMcpServer
 {
     private static readonly JavaScriptSerializer _json = new JavaScriptSerializer();
     private const string ConnStr = "Server=127.0.0.1,1433;User Id=ASUser;Password=GunnarS3g3;Database=master;TrustServerCertificate=True;";
@@ -203,16 +203,11 @@ class VidaMcpServer
         list.Add(new Dictionary<string, object>
         {
             { "name", "search_repair_manual" },
-            { "description", "Searches the official Volvo workshop service and repair manuals for procedures, diagnostics, component replacement, and overhaul instructions (works offline)." },
+            { "description", "Searches the official Volvo workshop service and repair manuals for procedures, diagnostics, component replacement, and overhaul instructions. Defaults to the active vehicle when supported, otherwise unrestricted. Use scope=vehicle to require filtering." },
             { "inputSchema", new Dictionary<string, object>
                 {
                     { "type", "object" },
-                    { "properties", new Dictionary<string, object>
-                        {
-                            { "query", new Dictionary<string, object> { { "type", "string" }, { "description", "Search keywords (e.g. 'alternator replacing', 'timing belt', 'throttle adaptation', 'battery replacement')." } } },
-                            { "limit", new Dictionary<string, object> { { "type", "integer" }, { "description", "Maximum number of document summaries to return (default 5)." } } }
-                        }
-                    },
+                    { "properties", ManualProperties(true) },
                     { "required", new string[] { "query" } }
                 }
             }
@@ -222,15 +217,11 @@ class VidaMcpServer
         list.Add(new Dictionary<string, object>
         {
             { "name", "get_repair_document" },
-            { "description", "Retrieves the full text, step-by-step repair instructions, specifications, tightening torques, and warnings of a specific Volvo workshop document by ID (works offline)." },
+            { "description", "Retrieves the full text, step-by-step repair instructions, specifications, tightening torques, and warnings of a specific Volvo workshop document by exact ID. Repeat search scope and vehicle inputs. Use scope=vehicle to require applicability." },
             { "inputSchema", new Dictionary<string, object>
                 {
                     { "type", "object" },
-                    { "properties", new Dictionary<string, object>
-                        {
-                            { "document_id", new Dictionary<string, object> { { "type", "integer" }, { "description", "The document ID returned by search_repair_manual." } } }
-                        }
-                    },
+                    { "properties", ManualProperties(false) },
                     { "required", new string[] { "document_id" } }
                 }
             }
@@ -336,12 +327,9 @@ class VidaMcpServer
                 string lang = args.ContainsKey("language") ? args["language"].ToString() : "en-US";
                 return ToolLookupDtc(code, lang);
             case "search_repair_manual":
-                string query = args.ContainsKey("query") ? args["query"].ToString() : "";
-                int limit = args.ContainsKey("limit") ? Convert.ToInt32(args["limit"]) : 5;
-                return ToolSearchRepairManual(query, limit);
+                return ManualRequest(args, true);
             case "get_repair_document":
-                int docId = args.ContainsKey("document_id") ? Convert.ToInt32(args["document_id"]) : 0;
-                return ToolGetRepairDocument(docId);
+                return ManualRequest(args, false);
             case "get_wiring_schematic":
                 string comp = args.ContainsKey("component") ? args["component"].ToString() : "";
                 string pub = args.ContainsKey("publication_id") ? args["publication_id"].ToString() : "39180202";
@@ -367,11 +355,14 @@ class VidaMcpServer
     private static bool TrySendIpcRequest(string action, Dictionary<string, object> parameters, out Dictionary<string, object> response, int timeoutMs = 2000)
     {
         response = null;
+        bool statusConnected = false;
         try
         {
-            using (var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut))
+            using (var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut,
+                action == "get_status" ? PipeOptions.Asynchronous : PipeOptions.None))
             {
                 pipe.Connect(timeoutMs);
+                statusConnected = action == "get_status";
                 var writer = new StreamWriter(pipe, new UTF8Encoding(false));
                 var reader = new StreamReader(pipe, Encoding.UTF8);
 
@@ -381,16 +372,25 @@ class VidaMcpServer
                 writer.WriteLine(jsonReq);
                 writer.Flush();
 
-                string line = reader.ReadLine();
+                string line;
+                if (statusConnected)
+                {
+                    var read = reader.ReadLineAsync();
+                    if (!read.Wait(1500)) throw new TimeoutException();
+                    line = read.Result;
+                }
+                else line = reader.ReadLine();
                 if (!string.IsNullOrEmpty(line))
                 {
                     response = _json.Deserialize<Dictionary<string, object>>(line);
-                    return response != null;
+                    if (response != null) return true;
                 }
+                if (statusConnected) throw new InvalidDataException();
             }
         }
         catch (Exception ex)
         {
+            if (statusConnected) throw new InvalidOperationException("Could not read the active vehicle. Retry or select library scope.");
             _lastIpcError = ex.ToString();
             return false;
         }

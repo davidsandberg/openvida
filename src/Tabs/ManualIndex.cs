@@ -8,7 +8,7 @@ using System.Linq;
 static partial class Program
 {
     // One metadata snapshot for the tree, search results and document links.
-    sealed class ManualIndex
+    internal sealed class ManualIndex
     {
         internal sealed class Entry
         {
@@ -100,10 +100,11 @@ SELECT functionGroup1, functionGroup2, functionGroup3, title, chronicleId, title
        vccNumber, '', nevisId, '', '', NULL
 FROM TreeItem WHERE title <> '' AND chronicleId <> '' ORDER BY id";
 
-        internal ManualIndex(string profile, string market, string vin)
+        internal ManualIndex(string profile, string market, string vin,
+            string connectionString = @"Server=localhost\SQLEXPRESS;Database=servicerep_en-US;Integrated Security=True")
         {
             Filtered = !string.IsNullOrEmpty(profile);
-            using (var db = new SqlConnection(@"Server=localhost\SQLEXPRESS;Database=servicerep_en-US;Integrated Security=True"))
+            using (var db = new SqlConnection(connectionString))
             using (var cmd = new SqlCommand(Filtered ? ScopedSql : LibrarySql, db))
             {
                 if (Filtered)
@@ -148,6 +149,8 @@ FROM TreeItem WHERE title <> '' AND chronicleId <> '' ORDER BY id";
                 .GroupBy(x => x.Row.HasValue ? x.Row.Value.ToString(CultureInfo.InvariantCulture) : x.Key)
                 .Select(g => g.First()).OrderBy(x => x.Title).ThenBy(x => x.Vcc).ToList();
         }
+
+        internal bool ContainsRow(int id) { return entries.Any(x => x.Row == id); }
 
         internal Entry Link(string id)
         {
