@@ -323,12 +323,31 @@ Add the `vida-mcp` server definition to your client configuration file (e.g. `cl
 | Tool | Parameters | Description |
 | :--- | :--- | :--- |
 | **`lookup_dtc`** | `code` *(required)*, `language` *(optional)* | Searches factory knowledge base for DTC definitions, root causes, trigger conditions, and CarCom symptoms. |
-| **`search_repair_manual`** | `query` *(required)*, `limit` *(optional)* | Searches 68,000+ official Volvo workshop procedures by keyword (e.g. *"timing belt"*, *"alternator replacement"*). |
-| **`get_repair_document`** | `document_id` *(required)* | Retrieves full step-by-step repair instructions, tightening torque specifications, and safety warnings by Document ID. |
+| **`search_repair_manual`** | `query`, optional `limit` and vehicle scope | Searches 68,000+ official Volvo workshop procedures by keyword (e.g. *"timing belt"*, *"alternator replacement"*). |
+| **`get_repair_document`** | `document_id`, optional vehicle scope | Retrieves full step-by-step repair instructions, tightening torque specifications, and safety warnings by Document ID. |
 | **`get_wiring_schematic`** | `component` *(required)*, `publication_id` *(optional)* | Searches Electronic Wiring Diagrams (EWD) by component name or code (e.g. `1/1` Battery, `10/1` Alternator, `4/56` CEM) returning both electrical schematic and physical placement pages. |
 | **`search_parts_catalog`** | `query` *(required)*, `limit` *(optional)* | Searches the Electronic Parts Catalog (`EPC`) database for official Volvo part numbers, descriptions, unit types, and assembly groups. |
 | **`decode_vin`** | `vin` *(required)* | Decodes 17-character Volvo VINs into vehicle model series, model year, assembly plant, and serial number. |
 | **`list_ecus`** | `query` *(optional)* | Lists standard Volvo ECU abbreviations, full names, and system functions. |
+
+##### Vehicle scope for repair manuals
+
+Both manual tools accept the same optional arguments. Each response identifies its scope.
+
+- `scope: "auto"` (default) checks the selected vehicle through launcher IPC. With no launcher, a generic selection or an older launcher without scope metadata, the tools label results as **unrestricted**.
+- `scope: "vehicle"` requires a vehicle. Use this on both calls for vehicle-specific work. If the launcher closes or returns to generic browsing, the request fails.
+- `scope: "library"` skips IPC and uses the original full library. Omit vehicle inputs in this mode.
+- Supply `vin` and an integer VIDA `market` (partner group) together to bypass IPC and resolve a profile locally. Repeat both inputs when opening a result. Read any profile warnings, especially for uncertain equipment.
+- Optionally pass the returned `profile_id` as a check on the selected or resolved profile. It cannot identify a chassis by itself. A mismatch fails the request.
+
+For example, with a vehicle selected, call `search_repair_manual` with
+`{"query":"contact reel","scope":"vehicle","limit":5}`. Pass the exact signed
+`document_id` from the result to `get_repair_document` with the same scope.
+Each call checks the current profile, partner group and chassis, including shared
+procedures and linked documents. A different revision is never substituted.
+
+Run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\mcp\vida-mcp\tests\Test-ManualTools.ps1`
+against the English VIDA 2014D databases to exercise both tools with a private test pipe.
 
 #### 3. Example Prompts & Interactive Troubleshooting Workflows
 
