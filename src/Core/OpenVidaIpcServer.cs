@@ -137,6 +137,17 @@ static partial class Program
         }
     }
 
+    // Snapshot one identity so a selection change cannot mix profile and chassis.
+    private static void AddVehicleContext(Dictionary<string, object> resp, VehicleIdentity vehicle)
+    {
+        resp["profile_id"] = vehicle.ProfileId;
+        resp["vin"] = vehicle.Vin;
+        resp["vehicle"] = vehicle.Summary;
+        resp["partner_group"] = vehicle.PartnerGroup;
+        resp["is_generic"] = vehicle.IsGeneric;
+        resp["profile_warning"] = vehicle.Warning;
+    }
+
     private static Dictionary<string, object> DispatchIpcAction(string action, Dictionary<string, object> req)
     {
         var resp = new Dictionary<string, object>();
@@ -155,9 +166,7 @@ static partial class Program
                     resp["mock_simulation"] = IsMockSimulation;
                     resp["battery_v"] = Math.Round(_lastKnownVoltVal, 2);
                     resp["key_position"] = _lastKnownKeyPos.ToString();
-                    resp["profile_id"] = TargetProfile;
-                    resp["vin"] = TargetVIN;
-                    resp["vehicle"] = ActiveVehicle.Summary;
+                    AddVehicleContext(resp, ActiveVehicle);
                     break;
 
                 case "get_status":
@@ -171,9 +180,7 @@ static partial class Program
                     resp["battery_mv"] = (int)(_lastKnownVoltVal * 1000);
                     resp["key_position"] = _lastKnownKeyPos.ToString();
                     resp["connection_state"] = _lastKnownState.ToString();
-                    resp["profile_id"] = TargetProfile;
-                    resp["vin"] = TargetVIN;
-                    resp["vehicle"] = ActiveVehicle.Summary;
+                    AddVehicleContext(resp, ActiveVehicle);
                     resp["hardware_owner"] = "OpenVIDA VidaLauncher (Exclusive " + (CommToolManager.IsCurrentToolDice ? "DiCE" : "J2534") + " Handler)";
                     resp["session_active"] = true;
                     break;

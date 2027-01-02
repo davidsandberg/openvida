@@ -118,6 +118,9 @@ pushd "%~dp0mcp\vida-mcp"
     /r:System.Web.dll ^
     VidaMcp.cs ^
     VinDecoder.cs ^
+    ManualTools.cs ^
+    "%SRC_DIR%\Core\VehicleIdentity.cs" ^
+    "%SRC_DIR%\Tabs\ManualIndex.cs" ^
     "%SRC_DIR%\Core\VersionInfo.cs"
 if not errorlevel 1 (
     move /y VidaMcp_new.exe VidaMcp.exe >nul 2>&1
