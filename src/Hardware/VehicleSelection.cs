@@ -95,7 +95,7 @@ static partial class Program
         ActiveVehicle = VehicleIdentity.Generic();
     }
 
-    static async Task<bool> IdentifyVehicleBeforeReadout(Form owner)
+    static async Task<bool> IdentifyVehicleBeforeReadout(Form owner, Action<VehicleIdentity> liveIdentity)
     {
         if (IsMockSimulation) return true;
 
@@ -144,6 +144,10 @@ static partial class Program
             Logger.Warn("Vehicle", "Adapter or simulation mode changed during identification. Readout cancelled.");
             return false;
         }
+        // Only a successful live VIN read can qualify this one scan. Manual
+        // selection, startup arguments and restored profiles do not qualify.
+        if (CpmIdentification.Eligible(vehicle, vin))
+            liveIdentity(vehicle);
         if (vehicle == previous) return true;
 
         try
@@ -188,6 +192,7 @@ static partial class Program
         var mgr = GetDiagnosticManagerInstance();
         var native = vehicle.CreateVehicle();
         var profile = new VehicleProfile(new[] { vehicle.ProfileId }, vehicle.ProfileId, native);
+        ShowCpmReadoutNote(null);
         ActiveVehicle = vehicle;
         nativeVehicle = native;
         vehProfile = profile;
